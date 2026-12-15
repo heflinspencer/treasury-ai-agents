@@ -1,11 +1,14 @@
 import unittest
 from decimal import InvalidOperation
 from pathlib import Path
+from unittest.mock import patch
 
 from boe_tool import (
+    SONIA_NOTE,
     _boe_date,
     _pad,
     build_boe_url,
+    get_boe_series,
     parse_boe_xml,
     validate_boe_inputs,
 )
@@ -220,6 +223,76 @@ class TestParseErrors(unittest.TestCase):
         )
         result = parse_boe_xml(xml_text)
         self.assertEqual(result["observations"], [])
+
+
+class TestGetBoeSeries(unittest.TestCase):
+    def test_success_shape(self):
+        xml_text = load_fixture("boe_dec2026.xml")
+        with patch(
+            "boe_tool.fetch_boe_xml", return_value=xml_text
+        ):
+            result = get_boe_series(
+                ["bank_rate", "sonia"],
+                "2026-12-01",
+                "2026-12-11",
+            )
+        self.assertIs(result["ok"], True)
+        self.assertEqual(result["source"], "Bank of England IADB")
+        self.assertEqual(len(result["observations"]), 18)
+        self.assertEqual(result["notes"], [SONIA_NOTE])
+
+    def test_empty_range_notes(self):
+        xml_text = load_fixture("boe_empty_weekend.xml")
+        with patch(
+            "boe_tool.fetch_boe_xml", return_value=xml_text
+        ):
+            result = get_boe_series(
+                ["bank_rate", "sonia"],
+                "2026-12-05",
+                "2026-12-06",
+            )
+        self.assertIs(result["ok"], True)
+        self.assertEqual(result["observations"], [])
+        self.assertEqual(len(result["notes"]), 3)
+        self.assertIn("bank_rate", result["notes"][0])
+        self.assertIn("2026-12-14", result["notes"][0])
+        self.assertIn("sonia", result["notes"][1])
+        self.assertIn("2026-12-11", result["notes"][1])
+        self.assertEqual(result["notes"][2], SONIA_NOTE)
+
+    def test_fetch_error_passed_through(self):
+        error = {
+            "ok": False,
+            "error_type": "fetch_failed",
+            "message": "HTTP status 403.",
+        }
+        with patch(
+            "boe_tool.fetch_boe_xml", return_value=error
+        ):
+            result = get_boe_series(
+                ["sonia"], "2026-12-01", "2026-12-11"
+            )
+        self.assertEqual(result, error)
+
+    def test_bad_value_becomes_parse_failed(self):
+        xml_text = synthetic_xml(
+            "IUDSOIA", 'TIME="2026-12-03" OBS_VALUE=""'
+        )
+        with patch(
+            "boe_tool.fetch_boe_xml", return_value=xml_text
+        ):
+            result = get_boe_series(
+                ["sonia"], "2026-12-01", "2026-12-11"
+            )
+        self.assertEqual(result["error_type"], "parse_failed")
+
+    def test_invalid_input_does_not_fetch(self):
+        with patch("boe_tool.fetch_boe_xml") as fake:
+            result = get_boe_series(
+                ["libor"], "2026-12-01", "2026-12-11"
+            )
+        self.assertEqual(result["error_type"], "invalid_input")
+        fake.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
