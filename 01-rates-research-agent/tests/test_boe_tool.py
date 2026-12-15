@@ -161,16 +161,29 @@ class TestParseMainFixture(unittest.TestCase):
         self.assertEqual(row["value"], "4.0000")
         self.assertEqual(row["value_raw"], "4")
 
-    def test_latest_available_has_both(self):
-        names = set(self.parsed["latest_available"])
-        self.assertEqual(names, {"bank_rate", "sonia"})
+    def test_latest_available_dates(self):
+        self.assertEqual(
+            self.parsed["latest_available"],
+            {"bank_rate": "2026-12-14", "sonia": "2026-12-11"},
+        )
+   
+    
+class TestParseEmptyFixture(unittest.TestCase):
+    def setUp(self):
+        xml_text = load_fixture("boe_empty_weekend.xml")
+        self.parsed = parse_boe_xml(xml_text)
+
+    def test_no_observations(self):
+        self.assertEqual(self.parsed["observations"], [])
+
+    def test_not_an_error(self):
+        self.assertNotIn("ok", self.parsed)
 
     def test_latest_available_dates(self):
         self.assertEqual(
             self.parsed["latest_available"],
             {"bank_rate": "2026-12-14", "sonia": "2026-12-11"},
         )
-    
 
 if __name__ == "__main__":
     unittest.main()
