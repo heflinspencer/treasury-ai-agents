@@ -1,7 +1,11 @@
 import unittest
 from decimal import InvalidOperation
 
-from boe_tool import _pad, validate_boe_inputs
+from boe_tool import (
+    _boe_date,
+    _pad,
+    build_boe_url,
+    validate_boe_inputs)
 
 
 class TestValidation(unittest.TestCase):
@@ -91,6 +95,31 @@ class TestPad(unittest.TestCase):
         with self.assertRaises(TypeError):
             _pad(None, 4)
 
+class TestBuildUrl(unittest.TestCase):
+    def test_full_url_matches_fixture_request(self):
+        expected = (
+            "https://www.bankofengland.co.uk/boeapps/"
+            "database/_iadb-fromshowcolumns.asp"
+            "?CodeVer=new&xml.x=yes"
+            "&Datefrom=01/Dec/2026&Dateto=11/Dec/2026"
+            "&SeriesCodes=IUDBEDR,IUDSOIA"
+        )
+        url = build_boe_url(
+            ["bank_rate", "sonia"], "2026-12-01", "2026-12-11"
+        )
+        self.assertEqual(url, expected)
+
+    def test_single_series(self):
+        url = build_boe_url(
+            ["sonia"], "2026-12-01", "2026-12-11"
+        )
+        self.assertTrue(url.endswith("SeriesCodes=IUDSOIA"))
+
+    def test_boe_date_pads_day(self):
+        self.assertEqual(_boe_date("2026-01-05"), "05/Jan/2026")
+
+    def test_boe_date_december(self):
+        self.assertEqual(_boe_date("2026-12-31"), "31/Dec/2026")
     
 
 if __name__ == "__main__":
