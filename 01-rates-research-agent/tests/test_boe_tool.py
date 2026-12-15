@@ -16,6 +16,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def load_fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
 
+def synthetic_xml(scode: str, attrs: str) -> str:
+    return (
+        "<Envelope>"
+        f'<Cube SCODE="{scode}">'
+        f"<Cube {attrs}/>"
+        "</Cube>"
+        "</Envelope>"
+    )
+
 
 class TestValidation(unittest.TestCase):
     def test_unknown_series(self):
@@ -166,8 +175,8 @@ class TestParseMainFixture(unittest.TestCase):
             self.parsed["latest_available"],
             {"bank_rate": "2026-12-14", "sonia": "2026-12-11"},
         )
-   
-    
+
+
 class TestParseEmptyFixture(unittest.TestCase):
     def setUp(self):
         xml_text = load_fixture("boe_empty_weekend.xml")
@@ -184,6 +193,33 @@ class TestParseEmptyFixture(unittest.TestCase):
             self.parsed["latest_available"],
             {"bank_rate": "2026-12-14", "sonia": "2026-12-11"},
         )
+
+
+class TestParseErrors(unittest.TestCase):
+    def test_malformed_xml(self):
+        result = parse_boe_xml("<Envelope><Cube>")
+        self.assertEqual(result["error_type"], "parse_failed")
+
+    def test_blank_value_raises(self):
+        xml_text = synthetic_xml(
+            "IUDSOIA", 'TIME="2026-12-03" OBS_VALUE=""'
+        )
+        with self.assertRaises(InvalidOperation):
+            parse_boe_xml(xml_text)
+
+    def test_missing_value_raises(self):
+        xml_text = synthetic_xml(
+            "IUDSOIA", 'TIME="2026-12-03"'
+        )
+        with self.assertRaises(TypeError):
+            parse_boe_xml(xml_text)
+
+    def test_unknown_code_skipped(self):
+        xml_text = synthetic_xml(
+            "XXXX", 'TIME="2026-12-03" OBS_VALUE="1"'
+        )
+        result = parse_boe_xml(xml_text)
+        self.assertEqual(result["observations"], [])
 
 if __name__ == "__main__":
     unittest.main()
