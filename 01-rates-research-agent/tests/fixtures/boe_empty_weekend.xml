@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='ISO-8859-1'?>
+<Envelope xmlns="http://www.gesmes.org/xml/2002-08-01">
+
+ 				<Cube xmlns="https://web.prod.iadb.ext.az.cloud.bankofengland.co.uk/website/agg_series" SCODE="IUDBEDR" DESC="Official Bank Rate" COUNTRY="" CONCAT="Official Bank Rate ">
+						<Cube FREQ_NAME="Daily" FREQ_CODE="D" FREQ_ORD="1"/><SERIES_COM>Prior to May 2012 the Official Bank rate was published to two decimal places but has since been changed to four decimal places for consistency.</SERIES_COM><SERIES_COM>On the 16th September 1992, the UK leaves the European Exchange Rate Mechanism.  The minimum lending rate was raised to 12%, and planned to be raised to 15% (with effect from 17th September 1992; but never implemented). Please see:
+http://www.bankofengland.co.uk/archive/Documents/historicpubs/qb/1992/qb92q4382398.pdf for further explanation of changes implement to the minimum lending rate on &amp;quot;Black Wednesday&amp;quot;.</SERIES_COM><Cube SERIES_DEF="notes and definitions for Wholesale:Bank of England base rate" DEF_LOC="http://www.bankofengland.co.uk/statistics/pages/iadb/notesiadb/wholesale_baserate.aspx"/>
+						<Cube CAT_NAME="INSTRUMENTS" CAT_VAL="RBASER" VAL_DESC="Official Bank Rate" CAT_ORD="7"/>
+					<Cube FIRST_OBS="1975-01-02" LAST_OBS="2026-12-14"/></Cube>
+ 				<Cube xmlns="https://web.prod.iadb.ext.az.cloud.bankofengland.co.uk/website/agg_series" SCODE="IUDSOIA" DESC="Daily Sterling overnight index average (SONIA) rate" COUNTRY="" CONCAT="NOT_AVAILABLE ">
+						<Cube FREQ_NAME="Daily" FREQ_CODE="D" FREQ_ORD="1"/><SERIES_COM>Bank of England SONIA disclaimer. For further information on the disclaimer, see the `Bank of England Database &apos; section of the following page: https://www.bankofengland.co.uk/legal</SERIES_COM><Cube SERIES_DEF="notes and definitions for Wholesale:Interbank sterling market" DEF_LOC="http://www.bankofengland.co.uk/statistics/pages/iadb/notesiadb/wholesale_interbank_sterlingmarket.aspx"/>
+					<Cube FIRST_OBS="1997-01-02" LAST_OBS="2026-12-11"/></Cube>
+</Envelope>
