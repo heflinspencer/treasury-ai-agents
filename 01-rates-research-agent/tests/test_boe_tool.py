@@ -1,11 +1,20 @@
 import unittest
 from decimal import InvalidOperation
+from pathlib import Path
 
 from boe_tool import (
     _boe_date,
     _pad,
     build_boe_url,
-    validate_boe_inputs)
+    parse_boe_xml,
+    validate_boe_inputs,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def load_fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
 
 
 class TestValidation(unittest.TestCase):
@@ -17,7 +26,6 @@ class TestValidation(unittest.TestCase):
         self.assertIn("libor", result["message"])
         self.assertIn("bank_rate", result["message"])
 
-    
     def test_empty_series(self):
         result = validate_boe_inputs(
             [], "2026-12-01", "2026-12-11"
@@ -25,7 +33,6 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(result["error_type"], "invalid_input")
         self.assertIn("empty", result["message"])
 
-    
     def test_bad_date_format(self):
         result = validate_boe_inputs(
             ["sonia"], "01/11/2026", "2026-12-11"
@@ -33,7 +40,6 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(result["error_type"], "invalid_input")
         self.assertIn("YYYY-MM-DD", result["message"])
 
-    
     def test_start_after_end(self):
         result = validate_boe_inputs(
             ["sonia"], "2026-12-11", "2026-12-01"
@@ -41,7 +47,6 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(result["error_type"], "invalid_input")
         self.assertIn("after", result["message"])
 
-    
     def test_range_over_cap(self):
         result = validate_boe_inputs(
             ["sonia"], "2026-01-01", "2027-01-03"
@@ -49,21 +54,18 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(result["error_type"], "invalid_input")
         self.assertIn("366", result["message"])
 
-    
     def test_range_at_cap(self):
         result = validate_boe_inputs(
             ["sonia"], "2026-01-01", "2027-01-02"
         )
         self.assertIsNone(result)
 
-    
     def test_valid_input(self):
         result = validate_boe_inputs(
             ["bank_rate", "sonia"], "2026-12-01", "2026-12-11"
         )
         self.assertIsNone(result)
 
-    
     def test_non_string_date(self):
         result = validate_boe_inputs(
             ["sonia"], None, "2026-12-11"
@@ -95,6 +97,7 @@ class TestPad(unittest.TestCase):
         with self.assertRaises(TypeError):
             _pad(None, 4)
 
+
 class TestBuildUrl(unittest.TestCase):
     def test_full_url_matches_fixture_request(self):
         expected = (
@@ -120,6 +123,53 @@ class TestBuildUrl(unittest.TestCase):
 
     def test_boe_date_december(self):
         self.assertEqual(_boe_date("2026-12-31"), "31/Dec/2026")
+
+
+class TestParseMainFixture(unittest.TestCase):
+    def setUp(self):
+        xml_text = load_fixture("boe_dec2026.xml")
+        self.parsed = parse_boe_xml(xml_text)
+        self.obs = self.parsed["observations"]
+
+    def test_row_count(self):
+        self.assertEqual(len(self.obs), 18)
+
+    def test_rows_per_series(self):
+        names = [o["series"] for o in self.obs]
+        self.assertEqual(names.count("bank_rate"), 9)
+        self.assertEqual(names.count("sonia"), 9)
+
+    def test_no_error_keys(self):
+        self.assertNotIn("ok", self.parsed)
+
+    def find(self, series, day):
+        rows = [
+            o for o in self.obs
+            if o["series"] == series and o["date"] == day
+        ]
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+    
+    def test_sonia_3_december(self):
+        row = self.find("sonia", "2026-12-03")
+        self.assertEqual(row["value"], "3.9860")
+        self.assertEqual(row["value_raw"], "3.986")
+        self.assertEqual(row["unit"], "percent")
+
+    def test_bank_rate_1_december(self):
+        row = self.find("bank_rate", "2026-12-01")
+        self.assertEqual(row["value"], "4.0000")
+        self.assertEqual(row["value_raw"], "4")
+
+    def test_latest_available_has_both(self):
+        names = set(self.parsed["latest_available"])
+        self.assertEqual(names, {"bank_rate", "sonia"})
+
+    def test_latest_available_dates(self):
+        self.assertEqual(
+            self.parsed["latest_available"],
+            {"bank_rate": "2026-12-14", "sonia": "2026-12-11"},
+        )
     
 
 if __name__ == "__main__":
