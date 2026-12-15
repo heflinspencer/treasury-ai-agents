@@ -1,6 +1,7 @@
 import unittest
+from decimal import InvalidOperation
 
-from boe_tool import validate_boe_inputs
+from boe_tool import _pad, validate_boe_inputs
 
 
 class TestValidation(unittest.TestCase):
@@ -64,6 +65,31 @@ class TestValidation(unittest.TestCase):
             ["sonia"], None, "2026-12-11"
         )
         self.assertEqual(result["error_type"], "invalid_input")
+
+
+class TestPad(unittest.TestCase):
+    def test_pads_integer(self):
+        self.assertEqual(_pad("4", 4), "4.0000")
+
+    def test_pads_three_places(self):
+        self.assertEqual(_pad("3.986", 4), "3.9860")
+
+    def test_full_precision_unchanged(self):
+        self.assertEqual(_pad("3.7335", 4), "3.7335")
+
+    def test_extra_places_returned_raw(self):
+        self.assertEqual(_pad("3.98765", 4), "3.98765")
+
+    def test_no_rounding_up(self):
+        self.assertEqual(_pad("3.99995", 4), "3.99995")
+
+    def test_blank_raises(self):
+        with self.assertRaises(InvalidOperation):
+            _pad("", 4)
+
+    def test_none_raises(self):
+        with self.assertRaises(TypeError):
+            _pad(None, 4)
 
     
 
