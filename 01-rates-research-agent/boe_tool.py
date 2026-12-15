@@ -77,7 +77,7 @@ def validate_boe_inputs(
     try:
         start = date.fromisoformat(start_date)
         end = date.fromisoformat(end_date)
-    except ValueError:
+    except (ValueError, TypeError):
         return _invalid("Dates must be YYYY-MM-DD.")
     
     if start > end:
