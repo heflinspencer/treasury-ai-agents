@@ -2,15 +2,20 @@ import unittest
 from decimal import InvalidOperation
 from pathlib import Path
 from unittest.mock import patch
+from types import SimpleNamespace
 
+import httpx2
 from boe_tool import (
     SONIA_NOTE,
+    USER_AGENT,
+    TIMEOUT_SECONDS,
     _boe_date,
     _pad,
     build_boe_url,
     get_boe_series,
     parse_boe_xml,
     validate_boe_inputs,
+    fetch_boe_xml,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -26,6 +31,11 @@ def synthetic_xml(scode: str, attrs: str) -> str:
         f"<Cube {attrs}/>"
         "</Cube>"
         "</Envelope>"
+    )
+
+def fake_response(status_code: int, text: str):
+    return SimpleNamespace(
+        status_code=status_code, text=text
     )
 
 
@@ -223,6 +233,58 @@ class TestParseErrors(unittest.TestCase):
         )
         result = parse_boe_xml(xml_text)
         self.assertEqual(result["observations"], [])
+
+
+class TestFetchBoeXml(unittest.TestCase):
+    URL = "https://example.invalid/boe"
+
+    def test_non_200_is_fetch_failed(self):
+        resp = fake_response(403, "Access Denied")
+        with patch(
+            "boe_tool.httpx2.get", return_value=resp
+        ):
+            result = fetch_boe_xml(self.URL)
+        self.assertEqual(
+            result["error_type"], "fetch_failed"
+        )
+        self.assertIn("403", result["message"])
+
+    def test_request_error_is_fetch_failed(self):
+        with patch(
+            "boe_tool.httpx2.get",
+            side_effect=httpx2.ConnectError("boom"),
+        ):
+            result = fetch_boe_xml(self.URL)
+        self.assertEqual(
+            result["error_type"], "fetch_failed"
+        )
+        self.assertIn("ConnectError", result["message"])
+
+    def test_html_body_is_parse_failed(self):
+        resp = fake_response(
+            200, "<html><body><Denied></body></html>"
+        )
+        with patch(
+            "boe_tool.httpx2.get", return_value=resp
+        ):
+            result = fetch_boe_xml(self.URL)
+        self.assertEqual(
+            result["error_type"], "parse_failed"
+        )
+
+    def test_success_returns_text(self):
+        xml_text = load_fixture("boe_dec2026.xml")
+        resp = fake_response(200, xml_text)
+        with patch(
+            "boe_tool.httpx2.get", return_value=resp
+        ) as fake:
+            result = fetch_boe_xml(self.URL)
+        self.assertEqual(result, xml_text)
+        fake.assert_called_once_with(
+            self.URL,
+            timeout=TIMEOUT_SECONDS,
+            headers={"User-Agent": USER_AGENT},
+        )
 
 
 class TestGetBoeSeries(unittest.TestCase):
