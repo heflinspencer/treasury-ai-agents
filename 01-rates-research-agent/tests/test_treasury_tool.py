@@ -2,6 +2,7 @@ import unittest
 
 from treasury_tool import (
     SourceDataError,
+    tenor_name,
     months_in_range,
 )
 
@@ -38,3 +39,20 @@ class TestSourceDataError(unittest.TestCase):
             raise SourceDataError(
                 "fetch_failed", "HTTP status 500."
             )
+        
+
+class TestTenorName(unittest.TestCase):
+    def test_whole_month(self):
+        self.assertEqual(tenor_name("BC_1MONTH"), "1m")
+
+    def test_fractional_month(self):
+        self.assertEqual(tenor_name("BC_1_5MONTH"), "1.5m")
+
+    def test_year(self):
+        self.assertEqual(tenor_name("BC_30YEAR"), "30y")
+
+    def test_display_duplicate_is_not_a_tenor(self):
+        self.assertIsNone(tenor_name("BC_30YEARDISPLAY"))
+
+    def test_non_tenor_field(self):
+        self.assertIsNone(tenor_name("NEW_DATE"))

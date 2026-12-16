@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 
@@ -23,3 +24,19 @@ def months_in_range(
             month = 1
             year += 1
     return months
+
+_TENOR_FIELD = re.compile(r"BC_(\d+(?:_\d+)?)(MONTH|YEAR)")
+
+
+def tenor_name(field: str) -> str | None:
+    match = _TENOR_FIELD.fullmatch(field)
+    if match is None:
+        return None
+    number = match.group(1).replace("_", ".")
+    unit = match.group(2)
+    suffix = {"MONTH": "m", "YEAR": "y"}[unit]
+    return number + suffix
+
+    
+
+        
