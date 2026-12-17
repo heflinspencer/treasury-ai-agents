@@ -58,11 +58,22 @@ def parse_treasury_xml(xml_text: str) -> dict:
         for child in props:
             name = child.tag.rpartition("}")[2]
             if name == "NEW_DATE":
-                row_date = datetime.fromisoformat(
-                    child.text
-                ).date().isoformat()
+                try:
+                    row_date = datetime.fromisoformat(
+                        child.text or ""
+                    ).date().isoformat()
+                except ValueError as exc:
+                    raise SourceDataError(
+                        "parse_failed",
+                        f"Unreadable NEW_DATE {child.text!r}.",
+                    ) from exc
             elif name.startswith("BC_"):
                 fields.append((name, child.text))
+        if row_date is None:
+            raise SourceDataError(
+                "parse_failed",
+                "Entry has no NEW_DATE.",
+            )
         for name, value in fields:
             tenor = tenor_name(name)
             if tenor is None:

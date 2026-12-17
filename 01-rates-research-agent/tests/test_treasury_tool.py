@@ -143,3 +143,27 @@ class TestParseTreasuryXmlSynthetic(unittest.TestCase):
         with self.assertRaises(SourceDataError) as ctx:
             parse_treasury_xml(xml)
         self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_missing_date_raises(self):
+        xml = make_feed("<d:BC_10YEAR>4.91</d:BC_10YEAR>")
+        with self.assertRaises(SourceDataError) as ctx:
+            parse_treasury_xml(xml)
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_unreadable_date_raises(self):
+        xml = make_feed(
+            "<d:NEW_DATE>tomorrow</d:NEW_DATE>"
+            + "<d:BC_10YEAR>4.91</d:BC_10YEAR>"
+        )
+        with self.assertRaises(SourceDataError) as ctx:
+            parse_treasury_xml(xml)
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_empty_date_raises(self):
+        xml = make_feed(
+            "<d:NEW_DATE></d:NEW_DATE>"
+            + "<d:BC_10YEAR>4.91</d:BC_10YEAR>"
+        )
+        with self.assertRaises(SourceDataError) as ctx:
+            parse_treasury_xml(xml)
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
