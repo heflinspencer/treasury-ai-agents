@@ -28,6 +28,11 @@ def make_feed(*bodies):
         + "</feed>"
     )
 
+def parse_fixture():
+    path = FIXTURES / "treasury_par_202611.xml"
+    text = path.read_text(encoding="utf-8")
+    return parse_treasury_xml(text)
+
 
 class TestMonthsInRange(unittest.TestCase):
     def test_single_month(self):
@@ -84,9 +89,7 @@ class TestTenorName(unittest.TestCase):
 class TestParseTreasuryXmlFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = FIXTURES / "treasury_par_202611.xml"
-        text = path.read_text(encoding="utf-8")
-        result = parse_treasury_xml(text)
+        result = parse_fixture()
         cls.rows = result["observations"]
         cls.skipped = result["skipped_fields"]
 
