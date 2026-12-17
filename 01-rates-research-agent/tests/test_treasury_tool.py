@@ -88,3 +88,10 @@ class TestParseTreasuryXmlFixture(unittest.TestCase):
             "value": "4.91",
             "unit": "percent",
         }])
+    
+    def test_no_skipped_fields(self):
+        self.assertEqual(self.skipped, [])
+
+    def test_first_and_last_dates(self):
+        self.assertEqual(self.rows[0]["date"], "2026-11-02")
+        self.assertEqual(self.rows[-1]["date"], "2026-11-30")
