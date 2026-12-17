@@ -1,5 +1,6 @@
 import re
-from datetime import date
+from datetime import date, datetime
+import xml.etree.ElementTree as ET
 
 
 class SourceDataError(Exception):
@@ -25,6 +26,7 @@ def months_in_range(
             year += 1
     return months
 
+
 _TENOR_FIELD = re.compile(r"BC_(\d+(?:_\d+)?)(MONTH|YEAR)")
 
 
@@ -37,6 +39,34 @@ def tenor_name(field: str) -> str | None:
     suffix = {"MONTH": "m", "YEAR": "y"}[unit]
     return number + suffix
 
-    
 
-        
+def parse_treasury_xml(xml_text: str) -> dict:
+    root = ET.fromstring(xml_text)
+    observations = []
+    skipped = set()
+    for props in root.findall(".//{*}properties"):
+        row_date = None
+        fields = []
+        for child in props:
+            name = child.tag.rpartition("}")[2]
+            if name == "NEW_DATE":
+                row_date = datetime.fromisoformat(
+                    child.text
+                ).date().isoformat()
+            elif name.startswith("BC_"):
+                fields.append((name, child.text))
+        for name, value in fields:
+            tenor = tenor_name(name)
+            if tenor is None:
+                if name != "BC_30YEARDISPLAY":
+                    skipped.add(name)
+                continue
+            observations.append({
+                "tenor": tenor,
+                "field": name,
+                "date": row_date,
+                "value": value,
+                "unit": "percent",
+            })
+
+    return {"observations": observations, "skipped_fields": sorted(skipped)}

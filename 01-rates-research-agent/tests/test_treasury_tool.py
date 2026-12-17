@@ -1,10 +1,15 @@
 import unittest
+from pathlib import Path
 
 from treasury_tool import (
     SourceDataError,
+    parse_treasury_xml,
     tenor_name,
     months_in_range,
 )
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
 
 class TestMonthsInRange(unittest.TestCase):
     def test_single_month(self):
@@ -39,7 +44,7 @@ class TestSourceDataError(unittest.TestCase):
             raise SourceDataError(
                 "fetch_failed", "HTTP status 500."
             )
-        
+
 
 class TestTenorName(unittest.TestCase):
     def test_whole_month(self):
@@ -56,3 +61,30 @@ class TestTenorName(unittest.TestCase):
 
     def test_non_tenor_field(self):
         self.assertIsNone(tenor_name("NEW_DATE"))
+
+
+class TestParseTreasuryXmlFixture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = FIXTURES / "treasury_par_202611.xml"
+        text = path.read_text(encoding="utf-8")
+        result = parse_treasury_xml(text)
+        cls.rows = result["observations"]
+        cls.skipped = result["skipped_fields"]
+
+    def test_november_2026_known_answers(self):
+        dates = {row["date"] for row in self.rows}
+        self.assertEqual(len(dates), 19)
+        self.assertEqual(len(self.rows), 266)
+        ten_year = [
+            row for row in self.rows
+            if row["date"] == "2026-11-02"
+            and row["tenor"] == "10y"
+        ]
+        self.assertEqual(ten_year, [{
+            "tenor": "10y",
+            "field": "BC_10YEAR",
+            "date": "2026-11-02",
+            "value": "4.91",
+            "unit": "percent",
+        }])
