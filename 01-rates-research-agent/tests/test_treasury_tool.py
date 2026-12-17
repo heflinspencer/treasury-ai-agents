@@ -3,6 +3,7 @@ from pathlib import Path
 
 from treasury_tool import (
     SourceDataError,
+    check_dates_in_month,
     parse_treasury_xml,
     tenor_name,
     months_in_range,
@@ -170,3 +171,33 @@ class TestParseTreasuryXmlSynthetic(unittest.TestCase):
         with self.assertRaises(SourceDataError) as ctx:
             parse_treasury_xml(xml)
         self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+
+class TestCheckDatesInMonth(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = parse_fixture()["observations"]
+
+    def test_wrong_month_raises(self):
+        with self.assertRaises(SourceDataError) as ctx:
+            check_dates_in_month(self.rows, "202610")
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_right_month_passes(self):
+        self.assertIsNone(check_dates_in_month(self.rows, "202611"))
+
+    def test_stray_row_at_end_raises(self):
+        rows = [{"date": "2026-11-02"}, {"date": "1990-01-02"}]
+        with self.assertRaises(SourceDataError) as ctx:
+            check_dates_in_month(rows, "202611")
+        self.assertIn("1990-01-02", str(ctx.exception))
+        self.assertIn("202611", str(ctx.exception))
+
+    def test_same_month_wrong_year_raises(self):
+        rows = [{"date": "2025-11-03"}]
+        with self.assertRaises(SourceDataError):
+            check_dates_in_month(rows, "202611")
+
+    def test_empty_month_passes(self):
+        """Decision record: no rows is not this check's error."""
+        self.assertIsNone(check_dates_in_month([], "202611"))

@@ -95,3 +95,14 @@ def parse_treasury_xml(xml_text: str) -> dict:
             })
 
     return {"observations": observations, "skipped_fields": sorted(skipped)}
+
+def check_dates_in_month(observations: list[dict], month: str) -> None:
+    """Raise SourceDataError if any row falls outside month (YYYYMM)."""
+    prefix = f"{month[:4]}-{month[4:]}"
+    for row in observations:
+        if row["date"][:7] != prefix:
+            raise SourceDataError(
+                "parse_failed",
+                f"Feed returned {row['date']} for requested month {month}.",
+            )
+
