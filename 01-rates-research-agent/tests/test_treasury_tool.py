@@ -245,3 +245,38 @@ class TestValidateTreasuryDates(unittest.TestCase):
 
     def test_range_over_cap(self):
         self.assert_invalid("2026-01-01", "2027-01-03")
+
+
+class TestValidateTreasuryTenors(unittest.TestCase):
+    START, END = "2026-11-01", "2026-11-30"
+
+    def invalid_message(self, tenors):
+        with self.assertRaises(SourceDataError) as ctx:
+            validate_treasury_inputs(self.START, self.END, tenors)
+        self.assertEqual(ctx.exception.error_type, "invalid_input")
+        return str(ctx.exception)
+
+    def test_valid_tenors_pass(self):
+        self.assertIsNone(validate_treasury_inputs(
+            self.START, self.END, ["1m", "1.5m", "10y"]
+        ))
+
+    def test_string_not_list(self):
+        self.assertIn("list", self.invalid_message("10y"))
+
+    def test_empty_list(self):
+        self.invalid_message([])
+
+    def test_non_string_tenor(self):
+        self.invalid_message([10])
+
+    def test_uppercase_rejected(self):
+        self.invalid_message(["10Y"])
+
+    def test_field_name_rejected(self):
+        self.assertIn("10y", self.invalid_message(["BC_10YEAR"]))
+
+    def test_duplicate_named(self):
+        msg = self.invalid_message(["10y", "2y", "10y"])
+        self.assertIn("10y", msg)
+        self.assertNotIn("2y", msg)

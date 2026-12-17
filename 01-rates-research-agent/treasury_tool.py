@@ -127,6 +127,39 @@ def _parse_date(value, name: str) -> date:
         )
 
 
+_TENOR = re.compile(r"\d+(?:\.\d+)?[my]")
+
+
+def _check_tenors(tenors) -> None:
+    """Raise invalid_input unless tenors is None or a valid list."""
+    if tenors is None:
+        return
+    if not isinstance(tenors, list):
+        raise SourceDataError(
+            "invalid_input",
+            "tenors must be a list such as ['2y', '10y'], "
+            "or omitted for all tenors.",
+        )
+    if not tenors:
+        raise SourceDataError(
+            "invalid_input",
+            "tenors is empty; omit it to get all tenors.",
+        )
+    for name in tenors:
+        if not isinstance(name, str) or not _TENOR.fullmatch(name):
+            raise SourceDataError(
+                "invalid_input",
+                f"Invalid tenor {name!r}; use names such as "
+                "'1m', '1.5m', '10y'.",
+            )
+    dupes = sorted({t for t in tenors if tenors.count(t) > 1})
+    if dupes:
+        raise SourceDataError(
+            "invalid_input",
+            f"Duplicate tenors: {', '.join(dupes)}.",
+        )
+
+
 def validate_treasury_inputs(
     start_date: str,
     end_date: str,
@@ -147,3 +180,4 @@ def validate_treasury_inputs(
             "request a shorter window.",
         )
 
+    _check_tenors(tenors)
