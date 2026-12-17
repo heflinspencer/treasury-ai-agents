@@ -7,6 +7,7 @@ from treasury_tool import (
     parse_treasury_xml,
     tenor_name,
     months_in_range,
+    validate_treasury_inputs,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -201,3 +202,46 @@ class TestCheckDatesInMonth(unittest.TestCase):
     def test_empty_month_passes(self):
         """Decision record: no rows is not this check's error."""
         self.assertIsNone(check_dates_in_month([], "202611"))
+
+
+class TestValidateTreasuryDates(unittest.TestCase):
+    def assert_invalid(self, *args):
+        with self.assertRaises(SourceDataError) as ctx:
+            validate_treasury_inputs(*args)
+        self.assertEqual(ctx.exception.error_type, "invalid_input")
+
+    def test_valid_dates_pass(self):
+        self.assertIsNone(
+            validate_treasury_inputs("2026-11-01", "2026-11-30")
+        )
+
+    def test_single_day_passes(self):
+        self.assertIsNone(
+            validate_treasury_inputs("2026-11-02", "2026-11-02")
+        )
+
+    def test_non_string_date(self):
+        self.assert_invalid(20261101, "2026-11-30")
+
+    def test_slash_format(self):
+        self.assert_invalid("01/11/2026", "2026-11-30")
+
+    def test_compact_format(self):
+        self.assert_invalid("20261101", "2026-11-30")
+
+    def test_impossible_date(self):
+        self.assert_invalid("2026-02-30", "2026-03-31")
+
+    def test_bad_end_date(self):
+        self.assert_invalid("2026-11-01", "30/11/2026")
+
+    def test_start_after_end(self):
+        self.assert_invalid("2026-11-30", "2026-11-01")
+
+    def test_range_at_cap_passes(self):
+        self.assertIsNone(
+            validate_treasury_inputs("2026-01-01", "2027-01-02")
+        )
+
+    def test_range_over_cap(self):
+        self.assert_invalid("2026-01-01", "2027-01-03")

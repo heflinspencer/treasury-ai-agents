@@ -105,4 +105,45 @@ def check_dates_in_month(observations: list[dict], month: str) -> None:
                 "parse_failed",
                 f"Feed returned {row['date']} for requested month {month}.",
             )
+        
+
+MAX_RANGE_DAYS = 366
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _parse_date(value, name: str) -> date:
+    """Return value as a date, or raise invalid_input."""
+    if not isinstance(value, str) or not _ISO_DATE.fullmatch(value):
+        raise SourceDataError(
+            "invalid_input",
+            f"{name} must be a string in YYYY-MM-DD format.",
+        )
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise SourceDataError(
+            "invalid_input",
+            f"{name} is not a real date: {value}.",
+        )
+
+
+def validate_treasury_inputs(
+    start_date: str,
+    end_date: str,
+    tenors: list[str] | None = None,
+) -> None:
+    """Raise SourceDataError(invalid_input) for bad tool inputs."""
+    start = _parse_date(start_date, "start_date")
+    end = _parse_date(end_date, "end_date")
+    if start > end:
+        raise SourceDataError(
+            "invalid_input",
+            f"start_date {start_date} is after end_date {end_date}.",
+        )
+    if (end - start).days > MAX_RANGE_DAYS:
+        raise SourceDataError(
+            "invalid_input",
+            f"Range is over {MAX_RANGE_DAYS} days; "
+            "request a shorter window.",
+        )
 
