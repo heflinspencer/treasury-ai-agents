@@ -28,6 +28,8 @@ def months_in_range(
 
 
 _TENOR_FIELD = re.compile(r"BC_(\d+(?:_\d+)?)(MONTH|YEAR)")
+_VALUE = re.compile(r"-?\d+(?:\.\d+)?")
+
 
 
 def tenor_name(field: str) -> str | None:
@@ -41,7 +43,13 @@ def tenor_name(field: str) -> str | None:
 
 
 def parse_treasury_xml(xml_text: str) -> dict:
-    root = ET.fromstring(xml_text)
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as exc:
+        raise SourceDataError(
+            "parse_failed",
+            f"Response is not well-formed XML: {exc}",
+        ) from exc
     observations = []
     skipped = set()
     for props in root.findall(".//{*}properties"):
@@ -61,6 +69,12 @@ def parse_treasury_xml(xml_text: str) -> dict:
                 if name != "BC_30YEARDISPLAY":
                     skipped.add(name)
                 continue
+            if value is None or not _VALUE.fullmatch(value):
+                raise SourceDataError(
+                    "parse_failed",
+                    f"Unexpected value {value!r} "
+                    f"for {name} on {row_date}.",
+                )
             observations.append({
                 "tenor": tenor,
                 "field": name,

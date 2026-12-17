@@ -9,6 +9,24 @@ from treasury_tool import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
+ATOM = "http://www.w3.org/2005/Atom"
+D = "http://schemas.microsoft.com/ado/2007/08/dataservices"
+M = D + "/metadata"
+DAY = "<d:NEW_DATE>2026-11-02T00:00:00</d:NEW_DATE>"
+
+
+def make_feed(*bodies):
+    entries = "".join(
+        "<entry><content><m:properties>"
+        + body
+        + "</m:properties></content></entry>"
+        for body in bodies
+    )
+    return (
+        f'<feed xmlns="{ATOM}" xmlns:d="{D}" xmlns:m="{M}">'
+        + entries
+        + "</feed>"
+    )
 
 
 class TestMonthsInRange(unittest.TestCase):
@@ -88,10 +106,40 @@ class TestParseTreasuryXmlFixture(unittest.TestCase):
             "value": "4.91",
             "unit": "percent",
         }])
-    
+
     def test_no_skipped_fields(self):
         self.assertEqual(self.skipped, [])
 
     def test_first_and_last_dates(self):
         self.assertEqual(self.rows[0]["date"], "2026-11-02")
         self.assertEqual(self.rows[-1]["date"], "2026-11-30")
+
+
+class TestParseTreasuryXmlSynthetic(unittest.TestCase):
+    def test_unknown_bc_field_is_reported(self):
+        xml = make_feed(
+            DAY
+            + "<d:BC_10YEAR>4.91</d:BC_10YEAR>"
+            + "<d:BC_FOO>1.00</d:BC_FOO>"
+            + "<d:BOGUS>1.00</d:BOGUS>"
+        )
+        result = parse_treasury_xml(xml)
+        self.assertEqual(result["skipped_fields"], ["BC_FOO"])
+        self.assertEqual(len(result["observations"]), 1)
+
+    def test_malformed_xml_raises(self):
+        with self.assertRaises(SourceDataError) as ctx:
+            parse_treasury_xml("<feed><entry>")
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_blank_value_raises(self):
+        xml = make_feed(DAY + "<d:BC_10YEAR></d:BC_10YEAR>")
+        with self.assertRaises(SourceDataError) as ctx:
+            parse_treasury_xml(xml)
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_non_numeric_value_raises(self):
+        xml = make_feed(DAY + "<d:BC_10YEAR>N/A</d:BC_10YEAR>")
+        with self.assertRaises(SourceDataError) as ctx:
+            parse_treasury_xml(xml)
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
