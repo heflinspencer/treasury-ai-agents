@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from datetime import date, datetime, timezone
 
 import httpx2
 
@@ -16,6 +17,8 @@ from treasury_tool import (
     USER_AGENT,
     build_treasury_url,
     fetch_treasury_xml,
+    split_future_months,
+    treasury_today,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -335,4 +338,48 @@ class TestFetchTreasuryXml(unittest.TestCase):
             NOV_URL,
             headers={"User-Agent": USER_AGENT},
             timeout=TIMEOUT_SECONDS,
+        )
+
+
+class TestTreasuryToday(unittest.TestCase):
+    def test_still_previous_day_in_new_york(self):
+        now = datetime(2027, 1, 1, 3, 0, tzinfo=timezone.utc)
+        self.assertEqual(treasury_today(now), date(2026, 12, 31))
+
+    def test_same_day_in_new_york(self):
+        now = datetime(2027, 1, 1, 6, 0, tzinfo=timezone.utc)
+        self.assertEqual(treasury_today(now), date(2027, 1, 1))
+
+
+class TestSplitFutureMonths(unittest.TestCase):
+    TODAY = date(2026, 12, 18)
+
+    def test_past_months_fetched(self):
+        self.assertEqual(
+            split_future_months(["202610", "202611"], self.TODAY),
+            (["202610", "202611"], []),
+        )
+
+    def test_current_month_fetched(self):
+        self.assertEqual(
+            split_future_months(["202612"], self.TODAY),
+            (["202612"], []),
+        )
+
+    def test_range_into_future(self):
+        self.assertEqual(
+            split_future_months(["202612", "202701"], self.TODAY),
+            (["202612"], ["202701"]),
+        )
+
+    def test_all_future(self):
+        self.assertEqual(
+            split_future_months(["202702"], self.TODAY),
+            ([], ["202702"]),
+        )
+
+    def test_across_year_end(self):
+        self.assertEqual(
+            split_future_months(["202612", "202701"], date(2027, 1, 5)),
+            (["202612", "202701"], []),
         )

@@ -2,6 +2,7 @@ import re
 from datetime import date, datetime
 import xml.etree.ElementTree as ET
 import httpx2
+from zoneinfo import ZoneInfo
 
 TREASURY_BASE = (
     "https://home.treasury.gov/resource-center/data-chart-center"
@@ -12,6 +13,8 @@ USER_AGENT = (
     "(+https://github.com/heflinspencer/treasury-ai-agents)"
      )     # same value as in boe_tool.py
 TIMEOUT_SECONDS = 10  # same value as in boe_tool.py
+
+TREASURY_TZ = ZoneInfo("America/New_York")
 
 
 class SourceDataError(Exception):
@@ -225,4 +228,19 @@ def fetch_treasury_xml(month: str) -> str:
             "parse_failed",
             "Treasury response is not the expected XML feed.",
         )
-    return response.text 
+    return response.text
+
+
+def treasury_today(now: datetime) -> date:
+    """Return the New York date at the moment now (timezone-aware)."""
+    return now.astimezone(TREASURY_TZ).date()
+
+
+def split_future_months(
+    months: list[str], today: date
+) -> tuple[list[str], list[str]]:
+    """Split YYYYMM months into (to_fetch, future) relative to today."""
+    current = f"{today.year}{today.month:02d}"
+    to_fetch = [m for m in months if m <= current]
+    future = [m for m in months if m > current]
+    return to_fetch, future
