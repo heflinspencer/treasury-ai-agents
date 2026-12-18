@@ -383,3 +383,15 @@ class TestSplitFutureMonths(unittest.TestCase):
             split_future_months(["202612", "202701"], date(2027, 1, 5)),
             (["202612", "202701"], []),
         )
+
+    def test_across_year_end(self):
+        self.assertEqual(
+            split_future_months(["202612", "202701"], date(2027, 1, 5)),
+            (["202612", "202701"], []),
+        )
+
+    def test_single_digit_month_today(self):
+        self.assertEqual(
+            split_future_months(["202701", "202702"], date(2027, 1, 5)),
+            (["202701"], ["202702"]),
+        )
