@@ -1,6 +1,17 @@
 import re
 from datetime import date, datetime
 import xml.etree.ElementTree as ET
+import httpx2
+
+TREASURY_BASE = (
+    "https://home.treasury.gov/resource-center/data-chart-center"
+    "/interest-rates/pages/xml"
+)
+USER_AGENT = (
+    "treasury-ai-agents/0.1 "
+    "(+https://github.com/heflinspencer/treasury-ai-agents)"
+     )     # same value as in boe_tool.py
+TIMEOUT_SECONDS = 10  # same value as in boe_tool.py
 
 
 class SourceDataError(Exception):
@@ -179,5 +190,39 @@ def validate_treasury_inputs(
             f"Range is over {MAX_RANGE_DAYS} days; "
             "request a shorter window.",
         )
-
+    
     _check_tenors(tenors)
+
+def build_treasury_url(month: str) -> str:
+    """Return the feed URL for one YYYYMM month."""
+    return (
+        f"{TREASURY_BASE}?data=daily_treasury_yield_curve"
+        f"&field_tdr_date_value_month={month}"
+    )
+
+
+def fetch_treasury_xml(month: str) -> str:
+    """Return the feed text for one month, or raise SourceDataError."""
+    url = build_treasury_url(month)
+    try:
+        response = httpx2.get(
+            url,
+            headers={"User-Agent": USER_AGENT},
+            timeout=TIMEOUT_SECONDS,
+        )
+    except httpx2.HTTPError as exc:
+        raise SourceDataError(
+            "fetch_failed", f"Request to Treasury failed: {exc}."
+        )
+    if response.status_code != 200:
+        raise SourceDataError(
+            "fetch_failed",
+            f"Treasury returned HTTP {response.status_code} "
+            f"for month {month}.",
+        )
+    if "<feed" not in response.text[:500]:
+        raise SourceDataError(
+            "parse_failed",
+            "Treasury response is not the expected XML feed.",
+        )
+    return response.text 

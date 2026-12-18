@@ -1,5 +1,9 @@
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import httpx2
 
 from treasury_tool import (
     SourceDataError,
@@ -8,6 +12,10 @@ from treasury_tool import (
     tenor_name,
     months_in_range,
     validate_treasury_inputs,
+    TIMEOUT_SECONDS,
+    USER_AGENT,
+    build_treasury_url,
+    fetch_treasury_xml,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -15,6 +23,11 @@ ATOM = "http://www.w3.org/2005/Atom"
 D = "http://schemas.microsoft.com/ado/2007/08/dataservices"
 M = D + "/metadata"
 DAY = "<d:NEW_DATE>2026-11-02T00:00:00</d:NEW_DATE>"
+NOV_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center"
+    "/interest-rates/pages/xml?data=daily_treasury_yield_curve"
+    "&field_tdr_date_value_month=202611"
+)
 
 
 def make_feed(*bodies):
@@ -280,3 +293,46 @@ class TestValidateTreasuryTenors(unittest.TestCase):
         msg = self.invalid_message(["10y", "2y", "10y"])
         self.assertIn("10y", msg)
         self.assertNotIn("2y", msg)
+
+
+class TestFetchTreasuryXml(unittest.TestCase):
+    def test_url_matches_fixture_request(self):
+        self.assertEqual(build_treasury_url("202611"), NOV_URL)
+
+    @mock.patch("treasury_tool.httpx2.get")
+    def test_non_200_is_fetch_failed(self, get):
+        get.return_value = SimpleNamespace(
+            status_code=404, text="<!doctype html>"
+        )
+        with self.assertRaises(SourceDataError) as ctx:
+            fetch_treasury_xml("202701")
+        self.assertEqual(ctx.exception.error_type, "fetch_failed")
+        self.assertIn("404", str(ctx.exception))
+
+    @mock.patch("treasury_tool.httpx2.get")
+    def test_request_error_is_fetch_failed(self, get):
+        get.side_effect = httpx2.ConnectError("refused")
+        with self.assertRaises(SourceDataError) as ctx:
+            fetch_treasury_xml("202611")
+        self.assertEqual(ctx.exception.error_type, "fetch_failed")
+
+    @mock.patch("treasury_tool.httpx2.get")
+    def test_html_body_is_parse_failed(self, get):
+        get.return_value = SimpleNamespace(
+            status_code=200, text="<!doctype html><html>"
+        )
+        with self.assertRaises(SourceDataError) as ctx:
+            fetch_treasury_xml("202611")
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    @mock.patch("treasury_tool.httpx2.get")
+    def test_success_returns_text(self, get):
+        path = FIXTURES / "treasury_par_202611.xml"
+        text = path.read_text(encoding="utf-8")
+        get.return_value = SimpleNamespace(status_code=200, text=text)
+        self.assertEqual(fetch_treasury_xml("202611"), text)
+        get.assert_called_once_with(
+            NOV_URL,
+            headers={"User-Agent": USER_AGENT},
+            timeout=TIMEOUT_SECONDS,
+        )
