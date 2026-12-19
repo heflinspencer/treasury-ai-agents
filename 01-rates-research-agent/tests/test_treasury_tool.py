@@ -19,6 +19,7 @@ from treasury_tool import (
     fetch_treasury_xml,
     split_future_months,
     treasury_today,
+    _par_curve,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -395,3 +396,73 @@ class TestSplitFutureMonths(unittest.TestCase):
             split_future_months(["202701", "202702"], date(2027, 1, 5)),
             (["202701"], ["202702"]),
         )
+
+
+NOW = datetime(2026, 12, 17, 19, 0, tzinfo=timezone.utc)
+
+
+def fixture_text():
+    path = FIXTURES / "treasury_par_202611.xml"
+    return path.read_text(encoding="utf-8")
+
+
+class TestParCurve(unittest.TestCase):
+    def run_tool(self, start, end, tenors=None, feeds=None):
+        if feeds is None:
+            feeds = {"202611": fixture_text()}
+        with mock.patch(
+            "treasury_tool.fetch_treasury_xml",
+            side_effect=feeds.__getitem__,
+        ) as fetch:
+            result = _par_curve(start, end, tenors, NOW)
+        return result, fetch
+
+    def test_single_day_selected_tenors(self):
+        result, fetch = self.run_tool(
+            "2026-11-02", "2026-11-02", ["10y", "5y", "1.5m"]
+        )
+        rows = result["observations"]
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            [r["tenor"] for r in rows], ["1.5m", "5y", "10y"]
+        )
+        self.assertEqual(
+            [r["value"] for r in rows], ["4.09", "4.70", "4.91"]
+        )
+        self.assertEqual(result["source_urls"], [NOV_URL])
+        fetch.assert_called_once_with("202611")
+
+    def test_whole_month_all_tenors(self):
+        result, _ = self.run_tool("2026-11-01", "2026-11-30")
+        rows = result["observations"]
+        self.assertEqual(len(rows), 266)
+        self.assertEqual(rows[0]["date"], "2026-11-02")
+        self.assertEqual(rows[-1]["date"], "2026-11-30")
+        self.assertEqual(result["skipped_fields"], [])
+        self.assertEqual(result["notes"], [])
+        self.assertEqual(
+            result["retrieved_at"], "2026-12-17T19:00:00+00:00"
+        )
+
+    def test_range_skips_holiday(self):
+        result, _ = self.run_tool("2026-11-10", "2026-11-12")
+        rows = result["observations"]
+        self.assertEqual(len(rows), 28)
+        self.assertEqual(
+            {r["date"] for r in rows}, {"2026-11-10", "2026-11-12"}
+        )
+
+    def test_holiday_only_is_empty_with_note(self):
+        result, _ = self.run_tool("2026-11-11", "2026-11-11")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["observations"], [])
+        self.assertEqual(len(result["notes"]), 1)
+        self.assertIn("No observations", result["notes"][0])
+        self.assertEqual(result["source_urls"], [NOV_URL])
+
+    def test_invalid_input_raises_before_fetch(self):
+        with mock.patch("treasury_tool.fetch_treasury_xml") as fetch:
+            with self.assertRaises(SourceDataError) as ctx:
+                _par_curve("2026-11-30", "2026-11-01", None, NOW)
+        self.assertEqual(ctx.exception.error_type, "invalid_input")
+        fetch.assert_not_called()

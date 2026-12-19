@@ -244,3 +244,47 @@ def split_future_months(
     to_fetch = [m for m in months if m <= current]
     future = [m for m in months if m > current]
     return to_fetch, future
+
+
+TREASURY_SOURCE = "US Treasury daily par yield curve rates"
+
+
+def _par_curve(
+    start_date: str,
+    end_date: str,
+    tenors: list[str] | None,
+    now: datetime,
+) -> dict:
+    """Build the tool result, or raise SourceDataError."""
+    validate_treasury_inputs(start_date, end_date, tenors)
+    rows = []
+    skipped = set()
+    urls = []
+    for month in months_in_range(start_date, end_date):
+        parsed = parse_treasury_xml(fetch_treasury_xml(month))
+        rows.extend(parsed["observations"])
+        skipped.update(parsed["skipped_fields"])
+        urls.append(build_treasury_url(month))
+
+    wanted = None if tenors is None else set(tenors)
+    observations = [
+        row for row in rows
+        if start_date <= row["date"] <= end_date
+        and (wanted is None or row["tenor"] in wanted)
+    ]
+
+    notes = []
+    if not observations:
+        notes.append(
+            f"No observations between {start_date} and {end_date}; "
+            "Treasury publishes on US business days only."
+        )
+    return {
+        "ok": True,
+        "source": TREASURY_SOURCE,
+        "source_urls": urls,
+        "retrieved_at": now.isoformat(timespec="seconds"),
+        "observations": observations,
+        "skipped_fields": sorted(skipped),
+        "notes": notes,
+    }
