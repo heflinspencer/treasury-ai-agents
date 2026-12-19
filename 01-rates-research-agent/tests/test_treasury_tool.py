@@ -537,3 +537,45 @@ class TestParCurve(unittest.TestCase):
         )
         fetch.assert_called_once_with("202611")
         self.assertIn("2026-12", result["notes"][0])
+
+    def test_two_months_fetched_in_order(self):
+        # 29 Oct is outside the range; 30 Oct and 2 Nov are inside.
+        october = make_feed(
+            "<d:NEW_DATE>2026-10-29T00:00:00</d:NEW_DATE>"
+            "<d:BC_10YEAR>4.75</d:BC_10YEAR>",
+            "<d:NEW_DATE>2026-10-30T00:00:00</d:NEW_DATE>"
+            "<d:BC_10YEAR>4.80</d:BC_10YEAR>",
+        )
+        result, fetch = self.run_tool(
+            "2026-10-30", "2026-11-02",
+            feeds={"202610": october, "202611": fixture_text()},
+        )
+        self.assertEqual(
+            fetch.call_args_list,
+            [mock.call("202610"), mock.call("202611")],
+        )
+        self.assertEqual(
+            result["source_urls"],
+            [NOV_URL.replace("202611", "202610"), NOV_URL],
+        )
+        rows = result["observations"]
+        self.assertEqual(len(rows), 15)
+        self.assertEqual(
+            (rows[0]["date"], rows[0]["value"]), ("2026-10-30", "4.80")
+        )
+        self.assertEqual(rows[-1]["date"], "2026-11-02")
+
+    def test_skipped_fields_merged_across_months(self):
+        october = make_feed(
+            "<d:NEW_DATE>2026-10-30T00:00:00</d:NEW_DATE>"
+            "<d:BC_10YEAR>4.80</d:BC_10YEAR><d:BC_ZED>1</d:BC_ZED>"
+        )
+        november = make_feed(
+            "<d:NEW_DATE>2026-11-02T00:00:00</d:NEW_DATE>"
+            "<d:BC_10YEAR>4.91</d:BC_10YEAR><d:BC_AAA>1</d:BC_AAA>"
+        )
+        result, _ = self.run_tool(
+            "2026-10-30", "2026-11-02",
+            feeds={"202610": october, "202611": november},
+        )
+        self.assertEqual(result["skipped_fields"], ["BC_AAA", "BC_ZED"])
