@@ -2,6 +2,7 @@ import unittest
 
 from brief import TOOL_FUNCTIONS, dispatch
 from boe_tool import get_boe_series
+from calc_tool import difference_bp
 from treasury_tool import get_treasury_par_curve
 
 
@@ -85,4 +86,5 @@ class TestDispatch(unittest.TestCase):
         self.assertEqual(TOOL_FUNCTIONS, {
             "get_boe_series": get_boe_series,
             "get_treasury_par_curve": get_treasury_par_curve,
+            "difference_bp": difference_bp,
         })
