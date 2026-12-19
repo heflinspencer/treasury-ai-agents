@@ -276,7 +276,10 @@ def _par_curve(
     rows = []
     skipped = set()
     urls = []
-    for month in months_in_range(start_date, end_date):
+    months = months_in_range(start_date, end_date)
+    today = treasury_today(now)
+    to_fetch, future = split_future_months(months, today)
+    for month in to_fetch:
         parsed = parse_treasury_xml(fetch_treasury_xml(month))
         check_dates_in_month(parsed["observations"], month)
         rows.extend(parsed["observations"])
@@ -292,7 +295,14 @@ def _par_curve(
     ]
 
     notes = []
-    if not observations:
+    if future:
+        names = ", ".join(f"{m[:4]}-{m[4:]}" for m in future)
+        notes.append(
+            f"Not requested: {names}, after the current month in "
+            f"New York ({today:%Y-%m}); not yet published by "
+            "Treasury."
+        )
+    if to_fetch and not observations:
         notes.append(
             f"No observations between {start_date} and {end_date}; "
             "Treasury publishes on US business days only."

@@ -407,14 +407,14 @@ def fixture_text():
 
 
 class TestParCurve(unittest.TestCase):
-    def run_tool(self, start, end, tenors=None, feeds=None):
+    def run_tool(self, start, end, tenors=None, feeds=None, now=NOW):
         if feeds is None:
             feeds = {"202611": fixture_text()}
         with mock.patch(
             "treasury_tool.fetch_treasury_xml",
             side_effect=feeds.__getitem__,
         ) as fetch:
-            result = _par_curve(start, end, tenors, NOW)
+            result = _par_curve(start, end, tenors, now)
         return result, fetch
 
     def test_single_day_selected_tenors(self):
@@ -503,3 +503,37 @@ class TestParCurve(unittest.TestCase):
         )
         self.assertTrue(result["ok"])
         self.assertEqual(result["observations"], [])
+
+    def test_range_into_future_skips_month(self):
+        # 30 Nov 2026, 15:00 in New York: December is in the future.
+        now = datetime(2026, 11, 30, 20, 0, tzinfo=timezone.utc)
+        result, fetch = self.run_tool(
+            "2026-11-25", "2026-12-05", now=now
+        )
+        fetch.assert_called_once_with("202611")
+        self.assertEqual(len(result["observations"]), 42)
+        self.assertEqual(result["source_urls"], [NOV_URL])
+        self.assertEqual(len(result["notes"]), 1)
+        self.assertIn("2026-12", result["notes"][0])
+
+    def test_range_wholly_in_future(self):
+        result, fetch = self.run_tool(
+            "2027-01-01", "2027-01-31", ["10y"]
+        )
+        fetch.assert_not_called()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["observations"], [])
+        self.assertEqual(result["source_urls"], [])
+        self.assertEqual(len(result["notes"]), 1)
+        self.assertIn("2027-01", result["notes"][0])
+        self.assertNotIn("No observations", result["notes"][0])
+
+    def test_today_is_new_york_date(self):
+        # 03:00 UTC on 1 Dec is 22:00 on 30 Nov in New York, so
+        # December is still in the future and is not fetched.
+        now = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+        result, fetch = self.run_tool(
+            "2026-11-25", "2026-12-05", now=now
+        )
+        fetch.assert_called_once_with("202611")
+        self.assertIn("2026-12", result["notes"][0])
