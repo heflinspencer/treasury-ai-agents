@@ -1,7 +1,8 @@
+import inspect
 import unittest
 
-from brief import TOOL_FUNCTIONS, dispatch
-from boe_tool import get_boe_series
+from brief import TOOL_FUNCTIONS, TOOLS, dispatch
+from boe_tool import SERIES_CODES, get_boe_series
 from calc_tool import difference_bp
 from treasury_tool import get_treasury_par_curve
 
@@ -88,3 +89,36 @@ class TestDispatch(unittest.TestCase):
             "get_treasury_par_curve": get_treasury_par_curve,
             "difference_bp": difference_bp,
         })
+
+
+class TestToolSchemas(unittest.TestCase):
+    def test_names_match_functions(self):
+        self.assertEqual(
+            [t["name"] for t in TOOLS], list(TOOL_FUNCTIONS)
+        )
+
+    def test_properties_match_signatures(self):
+        for tool in TOOLS:
+            with self.subTest(tool=tool["name"]):
+                params = inspect.signature(
+                    TOOL_FUNCTIONS[tool["name"]]
+                ).parameters
+                schema = tool["input_schema"]
+                self.assertEqual(
+                    set(schema["properties"]), set(params)
+                )
+                required = {
+                    p for p, spec in params.items()
+                    if spec.default is inspect.Parameter.empty
+                }
+                self.assertEqual(set(schema["required"]), required)
+
+    def test_boe_series_enum_matches_tool(self):
+        boe = next(t for t in TOOLS if t["name"] == "get_boe_series")
+        enum = boe["input_schema"]["properties"]["series"]["items"]["enum"]
+        self.assertEqual(set(enum), set(SERIES_CODES))
+
+    def test_every_tool_has_a_description(self):
+        for tool in TOOLS:
+            with self.subTest(tool=tool["name"]):
+                self.assertGreater(len(tool["description"]), 50)

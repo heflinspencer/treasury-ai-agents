@@ -12,6 +12,104 @@ TOOL_FUNCTIONS = {
     "difference_bp": difference_bp,
 }
 
+_DATE = {"type": "string", "description": "YYYY-MM-DD"}
+_END_DATE = {
+    "type": "string",
+    "description": "YYYY-MM-DD, at most 366 days after start_date",
+}
+_ON_ERROR = (
+    "Read 'notes' every time. On ok false, read error_type and "
+    "message: fix invalid_input and retry; retry fetch_failed at "
+    "most once."
+)
+
+TOOLS = [
+    {
+        "name": "get_boe_series",
+        "description": (
+            "Daily Bank of England data in percent: Bank Rate "
+            "(official policy rate) and SONIA (overnight index "
+            "average). One row per series per business day. "
+            "Publication lags: Bank Rate is about one working day "
+            "behind, SONIA about two, so the latest row can be "
+            "earlier than end_date and the two series can end on "
+            "different dates; latest_available gives the last "
+            "published date per series. Quote the 'value' field "
+            "(padded to 4 decimals); 'value_raw' is as sent. A "
+            "range with no business days returns ok true, no "
+            "observations, and a note. " + _ON_ERROR
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "series": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["bank_rate", "sonia"],
+                    },
+                    "minItems": 1,
+                    "uniqueItems": True,
+                },
+                "start_date": _DATE,
+                "end_date": _END_DATE,
+            },
+            "required": ["series", "start_date", "end_date"],
+        },
+    },
+    {
+        "name": "get_treasury_par_curve",
+        "description": (
+            "US Treasury daily par yield curve rates in percent, one "
+            "row per tenor per US business day, values exactly as "
+            "Treasury publishes them (2 decimals). Tenor names: 1m, "
+            "1.5m, 2m, 3m, 4m, 6m, 1y, 2y, 3y, 5y, 7y, 10y, 20y, "
+            "30y. Request only the tenors you need; omit tenors for "
+            "all. Published after the US close, so the latest row "
+            "can be earlier than end_date. Months after the current "
+            "New York month are not requested and a note says so. "
+            + _ON_ERROR
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "start_date": _DATE,
+                "end_date": _END_DATE,
+                "tenors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "pattern": r"^\d+(\.\d+)?[my]$",
+                    },
+                    "minItems": 1,
+                    "uniqueItems": True,
+                },
+            },
+            "required": ["start_date", "end_date"],
+        },
+    },
+    {
+        "name": "difference_bp",
+        "description": (
+            "Exact difference a minus b in basis points. Use it for "
+            "every spread and change you report; never work out a "
+            "figure yourself. Pass the 'value' strings exactly as a "
+            "data tool returned them, both in percent. Spread: a is "
+            "the longer tenor, b the shorter, same date (2s10s: "
+            "a=10y, b=2y). Change: a is the later value, b the "
+            "earlier."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "a": {"type": "string", "description": "e.g. '4.91'"},
+                "b": {"type": "string", "description": "e.g. '4.70'"},
+            },
+            "required": ["a", "b"],
+        },
+    },
+]
+
 
 def _bad_call(message: str) -> tuple[dict, bool]:
     error = {"ok": False, "error_type": "invalid_input", "message": message}
