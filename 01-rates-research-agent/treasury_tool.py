@@ -249,6 +249,22 @@ def split_future_months(
 TREASURY_SOURCE = "US Treasury daily par yield curve rates"
 
 
+def _check_tenors_available(
+    tenors: list[str] | None, rows: list[dict]
+) -> None:
+    """Raise invalid_input if a requested tenor is not in rows."""
+    available = list(dict.fromkeys(row["tenor"] for row in rows))
+    if tenors is None or not available:
+        return
+    missing = [t for t in tenors if t not in available]
+    if missing:
+        raise SourceDataError(
+            "invalid_input",
+            f"Tenors not in the Treasury feed: {', '.join(missing)}. "
+            f"Available: {', '.join(available)}.",
+        )
+
+
 def _par_curve(
     start_date: str,
     end_date: str,
@@ -262,10 +278,12 @@ def _par_curve(
     urls = []
     for month in months_in_range(start_date, end_date):
         parsed = parse_treasury_xml(fetch_treasury_xml(month))
+        check_dates_in_month(parsed["observations"], month)
         rows.extend(parsed["observations"])
         skipped.update(parsed["skipped_fields"])
         urls.append(build_treasury_url(month))
 
+    _check_tenors_available(tenors, rows)
     wanted = None if tenors is None else set(tenors)
     observations = [
         row for row in rows

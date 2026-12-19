@@ -466,3 +466,40 @@ class TestParCurve(unittest.TestCase):
                 _par_curve("2026-11-30", "2026-11-01", None, NOW)
         self.assertEqual(ctx.exception.error_type, "invalid_input")
         fetch.assert_not_called()
+
+    def test_wrong_month_feed_is_parse_failed(self):
+        # The date filter would hide November rows in a December
+        # request, so the month check must run before filtering.
+        with self.assertRaises(SourceDataError) as ctx:
+            self.run_tool(
+                "2026-12-01", "2026-12-05",
+                feeds={"202612": fixture_text()},
+            )
+        self.assertEqual(ctx.exception.error_type, "parse_failed")
+
+    def test_missing_tenor_lists_available(self):
+        with self.assertRaises(SourceDataError) as ctx:
+            self.run_tool("2026-11-02", "2026-11-02", ["10y", "15y"])
+        self.assertEqual(ctx.exception.error_type, "invalid_input")
+        message = str(ctx.exception)
+        self.assertIn("feed: 15y.", message)
+        self.assertIn(
+            "Available: 1m, 1.5m, 2m, 3m, 4m, 6m, 1y, 2y, 3y, "
+            "5y, 7y, 10y, 20y, 30y.",
+            message,
+        )
+
+    def test_tenor_checked_against_whole_month(self):
+        # 11 Nov is a holiday: no rows in range, but 10y is in
+        # the month's feed, so this is an empty result, not an error.
+        result, _ = self.run_tool("2026-11-11", "2026-11-11", ["10y"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["observations"], [])
+
+    def test_empty_feed_skips_tenor_check(self):
+        result, _ = self.run_tool(
+            "2026-11-02", "2026-11-02", ["10y"],
+            feeds={"202611": make_feed()},
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["observations"], [])
