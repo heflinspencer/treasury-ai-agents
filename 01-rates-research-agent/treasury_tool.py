@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import xml.etree.ElementTree as ET
 import httpx2
 from zoneinfo import ZoneInfo
@@ -316,3 +316,24 @@ def _par_curve(
         "skipped_fields": sorted(skipped),
         "notes": notes,
     }
+
+
+def get_treasury_par_curve(
+    start_date: str,
+    end_date: str,
+    tenors: list[str] | None = None,
+) -> dict:
+    """Tool entry point: US Treasury par yield curve rates.
+
+    Returns a dict with ok True and observations, or ok False
+    with error_type and message. Never raises SourceDataError.
+    """
+    now = datetime.now(timezone.utc)
+    try:
+        return _par_curve(start_date, end_date, tenors, now)
+    except SourceDataError as exc:
+        return {
+            "ok": False,
+            "error_type": exc.error_type,
+            "message": str(exc),
+        }

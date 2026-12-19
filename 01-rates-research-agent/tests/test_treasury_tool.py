@@ -20,6 +20,7 @@ from treasury_tool import (
     split_future_months,
     treasury_today,
     _par_curve,
+    get_treasury_par_curve,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -579,3 +580,52 @@ class TestParCurve(unittest.TestCase):
             feeds={"202610": october, "202611": november},
         )
         self.assertEqual(result["skipped_fields"], ["BC_AAA", "BC_ZED"])
+
+
+class TestGetTreasuryParCurve(unittest.TestCase):
+    def call(self, *args, **patch_kwargs):
+        with mock.patch(
+            "treasury_tool.fetch_treasury_xml", **patch_kwargs
+        ) as fetch:
+            result = get_treasury_par_curve(*args)
+        return result, fetch
+
+    def test_invalid_input_becomes_error_dict(self):
+        result, fetch = self.call("2026-11-30", "2026-11-01")
+        self.assertEqual(
+            set(result), {"ok", "error_type", "message"}
+        )
+        self.assertIs(result["ok"], False)
+        self.assertEqual(result["error_type"], "invalid_input")
+        self.assertIn("after end_date", result["message"])
+        fetch.assert_not_called()
+
+    def test_fetch_error_passed_through(self):
+        error = SourceDataError(
+            "fetch_failed", "Treasury returned HTTP 503 for month 202611."
+        )
+        result, _ = self.call(
+            "2026-11-02", "2026-11-02", side_effect=error
+        )
+        self.assertEqual(result, {
+            "ok": False,
+            "error_type": "fetch_failed",
+            "message": "Treasury returned HTTP 503 for month 202611.",
+        })
+
+    def test_success_uses_real_clock(self):
+        result, _ = self.call(
+            "2026-11-02", "2026-11-02", return_value=fixture_text()
+        )
+        self.assertIs(result["ok"], True)
+        self.assertEqual(len(result["observations"]), 14)
+        retrieved = datetime.fromisoformat(result["retrieved_at"])
+        self.assertEqual(retrieved.utcoffset().total_seconds(), 0)
+
+    def test_unexpected_exception_is_not_swallowed(self):
+        # A bug must surface as a bug, not as a data error.
+        with self.assertRaises(RuntimeError):
+            self.call(
+                "2026-11-02", "2026-11-02",
+                side_effect=RuntimeError("bug"),
+            )
