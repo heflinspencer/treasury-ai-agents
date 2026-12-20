@@ -5,7 +5,7 @@ import json
 from datetime import date, timedelta
 
 from boe_tool import get_boe_series
-from calc_tool import difference_bp
+from calc_tool import difference_bp, subtract_bp
 from treasury_tool import get_treasury_par_curve
 
 MODEL = "claude-sonnet-5-5"
@@ -18,6 +18,7 @@ TOOL_FUNCTIONS = {
     "get_boe_series": get_boe_series,
     "get_treasury_par_curve": get_treasury_par_curve,
     "difference_bp": difference_bp,
+    "subtract_bp": subtract_bp,
 }
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD"}
@@ -99,19 +100,38 @@ TOOLS = [
     {
         "name": "difference_bp",
         "description": (
-            "Exact difference a minus b in basis points. Use it for "
-            "every spread and change you report; never work out a "
-            "figure yourself. Pass the 'value' strings exactly as a "
-            "data tool returned them, both in percent. Spread: a is "
-            "the longer tenor, b the shorter, same date (2s10s: "
-            "a=10y, b=2y). Change: a is the later value, b the "
-            "earlier."
+            "Exact difference a minus b in basis points, for two "
+            "values in percent. Use it for every spread and change "
+            "of a rate; never work out a figure yourself. Pass the "
+            "'value' strings exactly as a data tool returned them. "
+            "Spread: a is the longer tenor, b the shorter, same date "
+            "(2s10s: a=10y, b=2y). Change: a is the later value, b "
+            "the earlier. For inputs already in bp, use subtract_bp."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "a": {"type": "string", "description": "e.g. '4.91'"},
                 "b": {"type": "string", "description": "e.g. '4.70'"},
+            },
+            "required": ["a", "b"],
+        },
+    },
+    {
+        "name": "subtract_bp",
+        "description": (
+            "Exact difference a minus b, where both are already in "
+            "basis points; the result is in basis points, not "
+            "scaled. Use it only for the change in a spread: pass "
+            "two difference_bp results exactly as returned (2s10s "
+            "change: a is the later spread, b the earlier). Never "
+            "pass percentages; use difference_bp for those."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "a": {"type": "string", "description": "e.g. '21'"},
+                "b": {"type": "string", "description": "e.g. '18'"},
             },
             "required": ["a", "b"],
         },

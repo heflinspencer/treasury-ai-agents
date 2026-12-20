@@ -12,7 +12,7 @@ from brief import (
     run_agent, week_window,
 )
 from boe_tool import SERIES_CODES, get_boe_series
-from calc_tool import difference_bp
+from calc_tool import difference_bp, subtract_bp
 from treasury_tool import get_treasury_par_curve
 
 
@@ -92,11 +92,12 @@ class TestDispatch(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             dispatch("buggy_tool", {"start_date": "2026-12-14"}, FAKES)
 
-    def test_registry_has_both_tools(self):
+    def test_registry_contents(self):
         self.assertEqual(TOOL_FUNCTIONS, {
             "get_boe_series": get_boe_series,
             "get_treasury_par_curve": get_treasury_par_curve,
             "difference_bp": difference_bp,
+            "subtract_bp": subtract_bp,
         })
 
 
