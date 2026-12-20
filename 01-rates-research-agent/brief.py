@@ -1,10 +1,15 @@
 """Weekly rates brief: Claude calls the data tools and drafts it."""
 
 import inspect
+import json
 
 from boe_tool import get_boe_series
 from calc_tool import difference_bp
 from treasury_tool import get_treasury_par_curve
+
+MODEL = "claude-sonnet-5-5"
+MAX_TOKENS = 4096
+MAX_TURNS = 10
 
 TOOL_FUNCTIONS = {
     "get_boe_series": get_boe_series,
@@ -148,3 +153,52 @@ def dispatch(
         )
     result = func(**tool_input)
     return result, result.get("ok") is False
+
+
+def _tool_results(content: list, functions: dict) -> list[dict]:
+    """One tool_result per tool_use block, in the same order."""
+    results = []
+    for block in content:
+        if block.type != "tool_use":
+            continue
+        result, is_error = dispatch(block.name, block.input, functions)
+        results.append({
+            "type": "tool_result",
+            "tool_use_id": block.id,
+            "content": json.dumps(result),
+            "is_error": is_error,
+        })
+    return results
+
+
+def run_agent(
+    client,
+    system: str,
+    user_message: str,
+    messages: list,
+    max_turns: int = MAX_TURNS,
+    functions: dict = TOOL_FUNCTIONS,
+) -> str:
+    """Run the tool loop until Claude ends its turn; return its text.
+
+    messages is the caller's list and is appended to in place, so
+    the caller still holds the history if this raises.
+    """
+    messages.append({"role": "user", "content": user_message})
+    while True:
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=MAX_TOKENS,
+            system=system,
+            tools=TOOLS,
+            messages=messages,
+        )
+        messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason != "tool_use":
+            return "\n\n".join(
+                b.text for b in response.content if b.type == "text"
+            )
+        messages.append({
+            "role": "user",
+            "content": _tool_results(response.content, functions),
+        })

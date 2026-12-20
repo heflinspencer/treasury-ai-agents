@@ -1,7 +1,14 @@
+import copy
 import inspect
+import json
 import unittest
+from types import SimpleNamespace
 
-from brief import TOOL_FUNCTIONS, TOOLS, dispatch
+from anthropic.types import TextBlock, ToolUseBlock
+
+from brief import (
+    MAX_TOKENS, MODEL, TOOL_FUNCTIONS, TOOLS, dispatch, run_agent,
+)
 from boe_tool import SERIES_CODES, get_boe_series
 from calc_tool import difference_bp
 from treasury_tool import get_treasury_par_curve
@@ -122,3 +129,122 @@ class TestToolSchemas(unittest.TestCase):
         for tool in TOOLS:
             with self.subTest(tool=tool["name"]):
                 self.assertGreater(len(tool["description"]), 50)
+
+
+def text(t):
+    return TextBlock(type="text", text=t)
+
+
+def tool_use(block_id, name, tool_input):
+    return ToolUseBlock(
+        type="tool_use", id=block_id, name=name, input=tool_input
+    )
+
+
+def reply(*blocks, stop="end_turn"):
+    return SimpleNamespace(content=list(blocks), stop_reason=stop)
+
+
+class FakeClient:
+    """Stands in for anthropic.Anthropic: client.messages.create.
+
+    Returns the scripted replies in order and records a deep copy
+    of each call's arguments, because run_agent keeps appending to
+    the same messages list after the call.
+    """
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.calls.append(copy.deepcopy(kwargs))
+        return self.replies.pop(0)
+
+
+WEEK = {"start_date": "2026-12-14", "end_date": "2026-12-18"}
+
+
+class TestRunAgentHappyPaths(unittest.TestCase):
+    def setUp(self):
+        fake_tool.calls = []
+
+    def test_text_only_reply(self):
+        client = FakeClient(reply(text("Brief.")))
+        messages = []
+        final = run_agent(client, "System.", "Go.", messages, functions=FAKES)
+        self.assertEqual(final, "Brief.")
+        self.assertEqual(len(client.calls), 1)
+        call = client.calls[0]
+        self.assertEqual(call["model"], MODEL)
+        self.assertEqual(call["max_tokens"], MAX_TOKENS)
+        self.assertEqual(call["system"], "System.")
+        self.assertEqual(call["tools"], TOOLS)
+        self.assertEqual(
+            call["messages"], [{"role": "user", "content": "Go."}]
+        )
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[1]["role"], "assistant")
+
+    def test_one_tool_round(self):
+        first = reply(
+            text("I'll fetch the data."),
+            tool_use("toolu_1", "fake_tool", WEEK),
+            stop="tool_use",
+        )
+        client = FakeClient(first, reply(text("Brief.")))
+        messages = []
+        final = run_agent(client, "System.", "Go.", messages, functions=FAKES)
+        self.assertEqual(final, "Brief.")
+        self.assertEqual(fake_tool.calls, [("2026-12-14", "2026-12-18", None)])
+        # The assistant turn is stored exactly as returned.
+        self.assertIs(messages[1]["content"], first.content)
+        self.assertEqual(
+            messages[2],
+            {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_1",
+                    "content": json.dumps(
+                        {"ok": True, "observations": []}
+                    ),
+                    "is_error": False,
+                }],
+            },
+        )
+        # The second call saw the whole history.
+        self.assertEqual(len(client.calls[1]["messages"]), 3)
+        self.assertEqual(len(messages), 4)
+
+    def test_two_tools_in_one_turn(self):
+        first = reply(
+            tool_use("toolu_a", "fake_tool", WEEK),
+            tool_use("toolu_b", "failing_tool", {"start_date": "2026-12-14"}),
+            stop="tool_use",
+        )
+        client = FakeClient(first, reply(text("Brief.")))
+        messages = []
+        run_agent(client, "System.", "Go.", messages, functions=FAKES)
+        self.assertEqual(len(messages), 4)
+        results = messages[2]["content"]
+        self.assertEqual(
+            [r["tool_use_id"] for r in results], ["toolu_a", "toolu_b"]
+        )
+        self.assertEqual([r["is_error"] for r in results], [False, True])
+
+    def test_bad_input_is_error_and_continues(self):
+        bad = dict(WEEK, _now="2026-12-19")
+        first = reply(tool_use("toolu_1", "fake_tool", bad), stop="tool_use")
+        client = FakeClient(first, reply(text("Brief.")))
+        messages = []
+        final = run_agent(client, "System.", "Go.", messages, functions=FAKES)
+        self.assertEqual(final, "Brief.")
+        self.assertEqual(fake_tool.calls, [])
+        result = messages[2]["content"][0]
+        self.assertTrue(result["is_error"])
+        sent = json.loads(result["content"])
+        self.assertEqual(sent["error_type"], "invalid_input")
+        self.assertIn("_now", sent["message"])
+        self.assertEqual(len(client.calls), 2)
