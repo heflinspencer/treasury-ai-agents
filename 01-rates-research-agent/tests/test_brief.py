@@ -9,15 +9,18 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from anthropic.types import TextBlock, ToolUseBlock
 
+import brief
 from brief import (
     MAX_TOKENS, MODEL, SYSTEM_PROMPT, TOOL_FUNCTIONS, TOOLS, AgentError,
-    dispatch, main, run_agent, user_message, week_window,
+    attribution_notes, dispatch, main, run_agent, user_message,
+    week_window,
 )
-from boe_tool import SERIES_CODES, get_boe_series
+from boe_tool import SERIES_CODES, SONIA_NOTE, get_boe_series
 from calc_tool import difference_bp, subtract_bp
 from treasury_tool import get_treasury_par_curve
 
@@ -395,7 +398,9 @@ NOW = datetime(2026, 12, 19, 17, 15, tzinfo=timezone.utc)
 STEM = "2026-12-18_20261219T171500Z"
 
 
-class TestMain(unittest.TestCase):
+class MainHarness:
+    """Shared setUp and helpers for tests that run main."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -411,6 +416,8 @@ class TestMain(unittest.TestCase):
         path = self.out / f"{stem}.transcript.json"
         return json.loads(path.read_text())
 
+
+class TestMain(MainHarness, unittest.TestCase):
     def test_success_writes_brief_and_transcript(self):
         code = self.run_main(FakeClient(reply(text("Brief."))))
         self.assertEqual(code, 0)
@@ -491,3 +498,86 @@ class TestMain(unittest.TestCase):
         self.run_main(FakeClient(reply(text("Brief."))), now=now)
         saved = self.transcript("2026-06-19_20260619T233000Z")
         self.assertEqual(saved["window"]["week_ending"], "2026-06-19")
+
+
+def tool_result_message(*results):
+    """A user turn of tool_result blocks, as run_agent builds it."""
+    return {
+        "role": "user",
+        "content": [
+            {
+                "type": "tool_result",
+                "tool_use_id": f"toolu_{i}",
+                "content": json.dumps(result),
+                "is_error": result.get("ok") is False,
+            }
+            for i, result in enumerate(results)
+        ],
+    }
+
+
+OTHER_NOTE = "No observations between 2026-12-05 and 2026-12-06."
+
+
+class TestAttributionNotes(unittest.TestCase):
+    def test_sonia_note_found(self):
+        messages = [
+            {"role": "user", "content": "Go."},
+            tool_result_message({"ok": True, "notes": [SONIA_NOTE]}),
+        ]
+        self.assertEqual(attribution_notes(messages), [SONIA_NOTE])
+
+    def test_other_notes_ignored(self):
+        messages = [tool_result_message({"ok": True, "notes": [OTHER_NOTE]})]
+        self.assertEqual(attribution_notes(messages), [])
+
+    def test_same_note_returned_once(self):
+        messages = [
+            tool_result_message({"ok": True, "notes": [SONIA_NOTE]}),
+            tool_result_message(
+                {"ok": True, "notes": [OTHER_NOTE, SONIA_NOTE]}
+            ),
+        ]
+        self.assertEqual(attribution_notes(messages), [SONIA_NOTE])
+
+    def test_error_result_without_notes(self):
+        error = {"ok": False, "error_type": "fetch_failed", "message": "Down."}
+        messages = [tool_result_message(error)]
+        self.assertEqual(attribution_notes(messages), [])
+
+
+def fake_boe(series, start_date, end_date):
+    notes = [SONIA_NOTE] if "sonia" in series else []
+    return {"ok": True, "observations": [], "notes": notes}
+
+
+BOE_CALL = {
+    "series": ["sonia"], "start_date": "2026-12-04", "end_date": "2026-12-18",
+}
+
+
+class TestMainAttribution(MainHarness, unittest.TestCase):
+    def run_with_boe(self, series, final_text):
+        call = dict(BOE_CALL, series=series)
+        client = FakeClient(
+            reply(tool_use("toolu_1", "get_boe_series", call), stop="tool_use"),
+            reply(text(final_text)),
+        )
+        with patch.dict(brief.TOOL_FUNCTIONS, {"get_boe_series": fake_boe}):
+            self.assertEqual(self.run_main(client), 0)
+        return (self.out / f"{STEM}.md").read_text()
+
+    def test_note_appended_when_sonia_fetched(self):
+        written = self.run_with_boe(["sonia"], "Brief.")
+        self.assertEqual(
+            written, f"Brief.\n\n**Attribution:**\n- {SONIA_NOTE}\n"
+        )
+
+    def test_no_section_without_note(self):
+        written = self.run_with_boe(["bank_rate"], "Brief.")
+        self.assertEqual(written, "Brief.")
+
+    def test_not_repeated_when_already_quoted(self):
+        quoted = f"Brief.\n\nSources: {SONIA_NOTE}"
+        written = self.run_with_boe(["sonia"], quoted)
+        self.assertEqual(written, quoted)

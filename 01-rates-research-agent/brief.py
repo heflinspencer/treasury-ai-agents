@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import anthropic
 from dotenv import load_dotenv
 
-from boe_tool import get_boe_series
+from boe_tool import SONIA_NOTE, get_boe_series
 from calc_tool import difference_bp, subtract_bp
 from treasury_tool import get_treasury_par_curve
 
@@ -24,6 +24,9 @@ LONDON = ZoneInfo("Europe/London")
 HERE = Path(__file__).resolve().parent
 BRIEFS_DIR = HERE / "briefs"
 ENV_PATH = HERE.parent / ".env"
+# Licence texts that must appear in the brief whenever a tool returns
+# them; appended by main, not left to the model.
+ATTRIBUTION_NOTES = (SONIA_NOTE,)
 
 TOOL_FUNCTIONS = {
     "get_boe_series": get_boe_series,
@@ -308,8 +311,10 @@ Gaps
 
 Format
 - Markdown. Title: "Weekly rates brief: week ending YYYY-MM-DD".
-- One table: Series | Latest | Date | Weekly change (bp) | Baseline
-  date.
+- Table 1: Series | Latest | Date | Weekly change (bp) | Baseline
+  date, for Bank Rate, SONIA, US Treasury 2y and 10y.
+- Table 2, US 2s10s (bp): Date | Spread, with rows for the latest
+  date and the baseline date, then a Weekly change row.
 - Then at most 80 words of commentary. It may describe direction
   (rose, steepened) but must add no new figures.
 - End with Sources: each source name, URL(s) and retrieved_at.
@@ -322,6 +327,30 @@ def user_message(window: dict) -> str:
         f"Week ending {window['week_ending']}. Use data from "
         f"{window['start_date']} to {window['week_ending']}."
     )
+
+
+def attribution_notes(messages: list) -> list[str]:
+    """Licence notes found in the run's tool results, each once."""
+    found = []
+    for message in messages:
+        if message["role"] != "user" or isinstance(message["content"], str):
+            continue
+        for block in message["content"]:
+            if block["type"] != "tool_result":
+                continue
+            for note in json.loads(block["content"]).get("notes", []):
+                if note in ATTRIBUTION_NOTES and note not in found:
+                    found.append(note)
+    return found
+
+
+def _with_attribution(brief: str, messages: list) -> str:
+    """The brief plus any licence note Claude did not quote itself."""
+    missing = [n for n in attribution_notes(messages) if n not in brief]
+    if not missing:
+        return brief
+    lines = "\n".join(f"- {note}" for note in missing)
+    return f"{brief}\n\n**Attribution:**\n{lines}\n"
 
 
 def _jsonable(obj):
@@ -375,7 +404,7 @@ def main(argv=None, client=None, now=None, out_dir=BRIEFS_DIR) -> int:
             json.dumps(transcript, default=_jsonable, indent=2)
         )
     brief_path = out_dir / f"{stem}.md"
-    brief_path.write_text(brief)
+    brief_path.write_text(_with_attribution(brief, messages))
     print(f"Brief: {brief_path}")
     return 0
 
