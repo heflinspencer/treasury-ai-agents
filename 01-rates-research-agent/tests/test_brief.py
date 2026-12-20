@@ -1,6 +1,7 @@
 import copy
 import inspect
 import json
+import re
 import unittest
 from datetime import date
 from types import SimpleNamespace
@@ -8,8 +9,8 @@ from types import SimpleNamespace
 from anthropic.types import TextBlock, ToolUseBlock
 
 from brief import (
-    MAX_TOKENS, MODEL, TOOL_FUNCTIONS, TOOLS, AgentError, dispatch,
-    run_agent, week_window,
+    MAX_TOKENS, MODEL, SYSTEM_PROMPT, TOOL_FUNCTIONS, TOOLS, AgentError,
+    dispatch, run_agent, user_message, week_window,
 )
 from boe_tool import SERIES_CODES, get_boe_series
 from calc_tool import difference_bp, subtract_bp
@@ -355,3 +356,27 @@ class TestWeekWindow(unittest.TestCase):
             week_window(date(2026, 12, 16), date(2026, 12, 17))
         self.assertIn("2026-12-17", str(ctx.exception))
         self.assertIn("2026-12-16", str(ctx.exception))
+
+
+# snake_case words in the prompt that are result fields, not tools.
+PROMPT_FIELDS = {"retrieved_at"}
+
+
+class TestPrompt(unittest.TestCase):
+    def test_named_tools_exist(self):
+        named = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", SYSTEM_PROMPT))
+        tools = {tool["name"] for tool in TOOLS}
+        self.assertEqual(named - PROMPT_FIELDS - tools, set())
+
+    def test_calc_tools_named(self):
+        for name in ("difference_bp", "subtract_bp"):
+            with self.subTest(name=name):
+                self.assertIn(name, SYSTEM_PROMPT)
+
+    def test_user_message(self):
+        window = {"week_ending": "2026-12-18", "start_date": "2026-12-04"}
+        self.assertEqual(
+            user_message(window),
+            "Week ending 2026-12-18. Use data from 2026-12-04 to "
+            "2026-12-18.",
+        )
