@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from anthropic.types import TextBlock, ToolUseBlock
 
 from brief import (
-    MAX_TOKENS, MODEL, TOOL_FUNCTIONS, TOOLS, dispatch, run_agent,
+    MAX_TOKENS, MODEL, TOOL_FUNCTIONS, TOOLS, AgentError, dispatch,
+    run_agent,
 )
 from boe_tool import SERIES_CODES, get_boe_series
 from calc_tool import difference_bp
@@ -248,3 +249,59 @@ class TestRunAgentHappyPaths(unittest.TestCase):
         self.assertEqual(sent["error_type"], "invalid_input")
         self.assertIn("_now", sent["message"])
         self.assertEqual(len(client.calls), 2)
+
+
+class TestRunAgentFailurePaths(unittest.TestCase):
+    def setUp(self):
+        fake_tool.calls = []
+
+    def test_turn_cap(self):
+        # One reply more than the cap, so an extra call would be
+        # visible in client.calls rather than as an IndexError.
+        replies = [
+            reply(tool_use(f"toolu_{i}", "fake_tool", WEEK), stop="tool_use")
+            for i in range(4)
+        ]
+        client = FakeClient(*replies)
+        messages = []
+        with self.assertRaises(AgentError) as ctx:
+            run_agent(
+                client, "System.", "Go.", messages,
+                max_turns=3, functions=FAKES,
+            )
+        self.assertEqual(len(client.calls), 3)
+        self.assertIn("3 turns", str(ctx.exception))
+
+    def test_other_stop_reasons_raise(self):
+        for stop in [
+            "max_tokens", "refusal", "stop_sequence", "pause_turn",
+            "model_context_window_exceeded",
+        ]:
+            with self.subTest(stop=stop):
+                client = FakeClient(reply(text("Partial."), stop=stop))
+                messages = []
+                with self.assertRaises(AgentError) as ctx:
+                    run_agent(
+                        client, "System.", "Go.", messages, functions=FAKES
+                    )
+                self.assertIn(stop, str(ctx.exception))
+                # The cut-off reply is kept for the transcript.
+                self.assertEqual(len(messages), 2)
+
+    def test_tool_exception_propagates_with_history(self):
+        first = reply(
+            tool_use("toolu_1", "buggy_tool", {"start_date": "2026-12-14"}),
+            stop="tool_use",
+        )
+        client = FakeClient(first, reply(text("Brief.")))
+        messages = []
+        with self.assertRaises(RuntimeError):
+            run_agent(client, "System.", "Go.", messages, functions=FAKES)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant"])
+        self.assertIs(messages[1]["content"], first.content)
+
+    def test_text_blocks_joined(self):
+        client = FakeClient(reply(text("Part one."), text("Part two.")))
+        final = run_agent(client, "System.", "Go.", [], functions=FAKES)
+        self.assertEqual(final, "Part one.\n\nPart two.")

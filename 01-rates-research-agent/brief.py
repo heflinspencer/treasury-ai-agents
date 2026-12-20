@@ -155,6 +155,10 @@ def dispatch(
     return result, result.get("ok") is False
 
 
+class AgentError(Exception):
+    """The run ended without a final answer (turn cap or stop reason)."""
+
+
 def _tool_results(content: list, functions: dict) -> list[dict]:
     """One tool_result per tool_use block, in the same order."""
     results = []
@@ -182,10 +186,13 @@ def run_agent(
     """Run the tool loop until Claude ends its turn; return its text.
 
     messages is the caller's list and is appended to in place, so
-    the caller still holds the history if this raises.
+    the caller still holds the history if this raises. Raises
+    AgentError after max_turns API calls without a final answer, or
+    on any stop reason other than end_turn and tool_use. Exceptions
+    from a tool propagate.
     """
     messages.append({"role": "user", "content": user_message})
-    while True:
+    for _ in range(max_turns):
         response = client.messages.create(
             model=MODEL,
             max_tokens=MAX_TOKENS,
@@ -194,11 +201,17 @@ def run_agent(
             messages=messages,
         )
         messages.append({"role": "assistant", "content": response.content})
-        if response.stop_reason != "tool_use":
+        if response.stop_reason == "end_turn":
             return "\n\n".join(
                 b.text for b in response.content if b.type == "text"
+            )
+        if response.stop_reason != "tool_use":
+            raise AgentError(
+                f"Claude stopped with stop_reason "
+                f"{response.stop_reason!r}, not end_turn."
             )
         messages.append({
             "role": "user",
             "content": _tool_results(response.content, functions),
         })
+    raise AgentError(f"No final answer after {max_turns} turns.")
