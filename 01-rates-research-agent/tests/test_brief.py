@@ -1,16 +1,21 @@
 import copy
 import inspect
+import io
 import json
 import re
+import tempfile
 import unittest
-from datetime import date
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date, datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 from anthropic.types import TextBlock, ToolUseBlock
 
 from brief import (
     MAX_TOKENS, MODEL, SYSTEM_PROMPT, TOOL_FUNCTIONS, TOOLS, AgentError,
-    dispatch, run_agent, user_message, week_window,
+    dispatch, main, run_agent, user_message, week_window,
 )
 from boe_tool import SERIES_CODES, get_boe_series
 from calc_tool import difference_bp, subtract_bp
@@ -164,7 +169,10 @@ class FakeClient:
 
     def create(self, **kwargs):
         self.calls.append(copy.deepcopy(kwargs))
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
 
 
 WEEK = {"start_date": "2026-12-14", "end_date": "2026-12-18"}
@@ -380,3 +388,106 @@ class TestPrompt(unittest.TestCase):
             "Week ending 2026-12-18. Use data from 2026-12-04 to "
             "2026-12-18.",
         )
+
+
+# Saturday 19 Dec 2026, 17:15 UTC: the default week ends Friday 18 Dec.
+NOW = datetime(2026, 12, 19, 17, 15, tzinfo=timezone.utc)
+STEM = "2026-12-18_20261219T171500Z"
+
+
+class TestMain(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+        self.stdout = io.StringIO()
+        self.stderr = io.StringIO()
+
+    def run_main(self, client, argv=(), now=NOW):
+        with redirect_stdout(self.stdout), redirect_stderr(self.stderr):
+            return main(list(argv), client=client, now=now, out_dir=self.out)
+
+    def transcript(self, stem=STEM):
+        path = self.out / f"{stem}.transcript.json"
+        return json.loads(path.read_text())
+
+    def test_success_writes_brief_and_transcript(self):
+        code = self.run_main(FakeClient(reply(text("Brief."))))
+        self.assertEqual(code, 0)
+        self.assertEqual((self.out / f"{STEM}.md").read_text(), "Brief.")
+        saved = self.transcript()
+        self.assertEqual(
+            set(saved), {"run_id", "model", "window", "system", "messages"}
+        )
+        self.assertEqual(saved["run_id"], "20261219T171500Z")
+        self.assertEqual(saved["model"], MODEL)
+        self.assertEqual(saved["system"], SYSTEM_PROMPT)
+        self.assertEqual(
+            saved["window"],
+            {"week_ending": "2026-12-18", "start_date": "2026-12-04"},
+        )
+        self.assertEqual(
+            saved["messages"][0]["content"], user_message(saved["window"])
+        )
+        # SDK blocks were serialised, not stringified.
+        self.assertEqual(
+            saved["messages"][1]["content"][0],
+            {"type": "text", "text": "Brief.", "citations": None},
+        )
+        self.assertIn(f"{STEM}.md", self.stdout.getvalue())
+
+    def test_agent_error_keeps_transcript_no_brief(self):
+        client = FakeClient(reply(text("Partial."), stop="max_tokens"))
+        self.assertEqual(self.run_main(client), 1)
+        self.assertFalse((self.out / f"{STEM}.md").exists())
+        self.assertEqual(len(self.transcript()["messages"]), 2)
+        self.assertIn("max_tokens", self.stderr.getvalue())
+
+    def test_exception_propagates_with_transcript(self):
+        # A real tool round, then the API call fails.
+        first = reply(
+            tool_use("toolu_1", "difference_bp", {"a": "4.91", "b": "4.70"}),
+            stop="tool_use",
+        )
+        client = FakeClient(first, RuntimeError("connection lost"))
+        with self.assertRaises(RuntimeError):
+            self.run_main(client)
+        messages = self.transcript()["messages"]
+        self.assertEqual(len(messages), 3)
+        sent = json.loads(messages[2]["content"][0]["content"])
+        self.assertEqual(sent["difference_bp"], "21")
+        self.assertFalse((self.out / f"{STEM}.md").exists())
+
+    def test_future_week_ending_is_usage_error(self):
+        client = FakeClient()
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_main(client, ["--week-ending", "2026-12-25"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("after today", self.stderr.getvalue())
+        self.assertEqual(client.calls, [])
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_explicit_week_ending(self):
+        self.run_main(
+            FakeClient(reply(text("Brief."))),
+            ["--week-ending", "2026-12-11"],
+        )
+        self.assertEqual(
+            self.transcript("2026-12-11_20261219T171500Z")["window"],
+            {"week_ending": "2026-12-11", "start_date": "2026-11-27"},
+        )
+
+    def test_run_id_is_utc(self):
+        # 12:15 in New York is 17:15 UTC.
+        now = datetime(2026, 12, 19, 12, 15, tzinfo=ZoneInfo("America/New_York"))
+        self.run_main(FakeClient(reply(text("Brief."))), now=now)
+        self.assertTrue((self.out / f"{STEM}.md").exists())
+
+    def test_today_is_london_date(self):
+        # 23:30 UTC on Friday 19 June is 00:30 on Saturday 20 June in
+        # London (BST): the week ends 19 June. A UTC date would give
+        # Friday, so the previous week (12 June).
+        now = datetime(2026, 6, 19, 23, 30, tzinfo=timezone.utc)
+        self.run_main(FakeClient(reply(text("Brief."))), now=now)
+        saved = self.transcript("2026-06-19_20260619T233000Z")
+        self.assertEqual(saved["window"]["week_ending"], "2026-06-19")

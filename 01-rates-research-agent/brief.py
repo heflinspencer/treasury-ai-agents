@@ -1,8 +1,15 @@
 """Weekly rates brief: Claude calls the data tools and drafts it."""
 
+import argparse
 import inspect
 import json
-from datetime import date, timedelta
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import anthropic
+from dotenv import load_dotenv
 
 from boe_tool import get_boe_series
 from calc_tool import difference_bp, subtract_bp
@@ -13,6 +20,10 @@ MAX_TOKENS = 4096
 MAX_TURNS = 10
 LOOKBACK_DAYS = 14
 FRIDAY = 4  # date.weekday(): Monday is 0
+LONDON = ZoneInfo("Europe/London")
+HERE = Path(__file__).resolve().parent
+BRIEFS_DIR = HERE / "briefs"
+ENV_PATH = HERE.parent / ".env"
 
 TOOL_FUNCTIONS = {
     "get_boe_series": get_boe_series,
@@ -311,3 +322,63 @@ def user_message(window: dict) -> str:
         f"Week ending {window['week_ending']}. Use data from "
         f"{window['start_date']} to {window['week_ending']}."
     )
+
+
+def _jsonable(obj):
+    """json.dumps fallback: SDK content blocks to plain dicts."""
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump(mode="json")
+    raise TypeError(f"Cannot save {type(obj).__name__} in a transcript.")
+
+
+def main(argv=None, client=None, now=None, out_dir=BRIEFS_DIR) -> int:
+    """Write this week's brief and its transcript; return the exit code.
+
+    client, now and out_dir are for tests. now must be timezone-aware;
+    it gives both the run id (UTC) and today's date (London).
+    """
+    parser = argparse.ArgumentParser(description="Weekly rates brief.")
+    parser.add_argument(
+        "--week-ending",
+        type=date.fromisoformat,
+        help="YYYY-MM-DD; default: the latest Friday before today",
+    )
+    args = parser.parse_args(argv)
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(LONDON).date()
+    try:
+        window = week_window(today, args.week_ending)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if client is None:
+        load_dotenv(ENV_PATH)
+        client = anthropic.Anthropic()
+
+    run_id = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stem = f"{window['week_ending']}_{run_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    messages = []
+    try:
+        brief = run_agent(client, SYSTEM_PROMPT, user_message(window), messages)
+    except AgentError as exc:
+        print(f"No brief written: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        transcript = {
+            "run_id": run_id,
+            "model": MODEL,
+            "window": window,
+            "system": SYSTEM_PROMPT,
+            "messages": messages,
+        }
+        (out_dir / f"{stem}.transcript.json").write_text(
+            json.dumps(transcript, default=_jsonable, indent=2)
+        )
+    brief_path = out_dir / f"{stem}.md"
+    brief_path.write_text(brief)
+    print(f"Brief: {brief_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
