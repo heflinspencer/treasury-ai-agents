@@ -2,13 +2,14 @@ import copy
 import inspect
 import json
 import unittest
+from datetime import date
 from types import SimpleNamespace
 
 from anthropic.types import TextBlock, ToolUseBlock
 
 from brief import (
     MAX_TOKENS, MODEL, TOOL_FUNCTIONS, TOOLS, AgentError, dispatch,
-    run_agent,
+    run_agent, week_window,
 )
 from boe_tool import SERIES_CODES, get_boe_series
 from calc_tool import difference_bp
@@ -305,3 +306,51 @@ class TestRunAgentFailurePaths(unittest.TestCase):
         client = FakeClient(reply(text("Part one."), text("Part two.")))
         final = run_agent(client, "System.", "Go.", [], functions=FAKES)
         self.assertEqual(final, "Part one.\n\nPart two.")
+
+
+class TestWeekWindow(unittest.TestCase):
+    def window(self, week_ending, start_date):
+        return {"week_ending": week_ending, "start_date": start_date}
+
+    def test_saturday_gives_previous_day(self):
+        self.assertEqual(
+            week_window(date(2026, 12, 19)),
+            self.window("2026-12-18", "2026-12-04"),
+        )
+
+    def test_friday_gives_previous_week(self):
+        self.assertEqual(
+            week_window(date(2026, 12, 18)),
+            self.window("2026-12-11", "2026-11-27"),
+        )
+
+    def test_monday_gives_last_friday(self):
+        self.assertEqual(
+            week_window(date(2026, 12, 21)),
+            self.window("2026-12-18", "2026-12-04"),
+        )
+
+    def test_across_year_end(self):
+        # 1 Jan 2027 is a Friday and a holiday in both countries.
+        self.assertEqual(
+            week_window(date(2027, 1, 2)),
+            self.window("2027-01-01", "2026-12-18"),
+        )
+
+    def test_explicit_date_used(self):
+        self.assertEqual(
+            week_window(date(2026, 12, 19), date(2026, 12, 11)),
+            self.window("2026-12-11", "2026-11-27"),
+        )
+
+    def test_explicit_today_allowed(self):
+        self.assertEqual(
+            week_window(date(2026, 12, 16), date(2026, 12, 16)),
+            self.window("2026-12-16", "2026-12-02"),
+        )
+
+    def test_explicit_future_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            week_window(date(2026, 12, 16), date(2026, 12, 17))
+        self.assertIn("2026-12-17", str(ctx.exception))
+        self.assertIn("2026-12-16", str(ctx.exception))

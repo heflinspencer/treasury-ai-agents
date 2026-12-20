@@ -2,6 +2,7 @@
 
 import inspect
 import json
+from datetime import date, timedelta
 
 from boe_tool import get_boe_series
 from calc_tool import difference_bp
@@ -10,6 +11,8 @@ from treasury_tool import get_treasury_par_curve
 MODEL = "claude-sonnet-5-5"
 MAX_TOKENS = 4096
 MAX_TURNS = 10
+LOOKBACK_DAYS = 14
+FRIDAY = 4  # date.weekday(): Monday is 0
 
 TOOL_FUNCTIONS = {
     "get_boe_series": get_boe_series,
@@ -215,3 +218,26 @@ def run_agent(
             "content": _tool_results(response.content, functions),
         })
     raise AgentError(f"No final answer after {max_turns} turns.")
+
+
+def week_window(today: date, week_ending: date | None = None) -> dict:
+    """The week the brief covers and the first date to fetch from.
+
+    Default week_ending: the latest Friday strictly before today, so
+    a run on a Friday covers the previous, fully published week.
+    start_date is LOOKBACK_DAYS earlier, enough for each series'
+    7-day baseline despite publication lags and holidays.
+    """
+    if week_ending is None:
+        days_back = (today.weekday() - FRIDAY) % 7 or 7
+        week_ending = today - timedelta(days=days_back)
+    elif week_ending > today:
+        raise ValueError(
+            f"week_ending {week_ending.isoformat()} is after today "
+            f"({today.isoformat()})."
+        )
+    start = week_ending - timedelta(days=LOOKBACK_DAYS)
+    return {
+        "week_ending": week_ending.isoformat(),
+        "start_date": start.isoformat(),
+    }
