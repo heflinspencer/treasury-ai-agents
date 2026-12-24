@@ -1,3 +1,4 @@
+import copy
 import json
 import unittest
 from decimal import Decimal
@@ -12,6 +13,8 @@ from eval_checks import (
     check_table_values,
     data_results,
     TableFormatError,
+    calc_calls,
+    check_calculations,
     expected,
     parse_tables,
     result_numbers,
@@ -841,3 +844,201 @@ class TestCheckBaselineDates(unittest.TestCase):
             check_baseline_dates(brief, read_transcript(RUN_2)).details,
             ("2s10s: Table 2 missing",),
         )
+
+
+def calc(tool: str, a: str, b: str, out: str) -> dict:
+    return {"tool": tool, "a": a, "b": b, "difference_bp": out}
+
+
+RUN_1_CALLS = [
+    calc("difference_bp", "4.0000", "4.0000", "0"),
+    calc("difference_bp", "3.9867", "3.9856", "0.11"),
+    calc("difference_bp", "4.81", "4.74", "7"),
+    calc("difference_bp", "4.98", "4.88", "10"),
+    calc("difference_bp", "4.98", "4.81", "17"),
+    calc("difference_bp", "4.88", "4.74", "14"),
+    calc("subtract_bp", "17", "14", "3"),
+]
+
+
+def edit_call(transcript: dict, tool_input: dict, **changes) -> dict:
+    """A copy of transcript with the one tool_use whose input
+    equals tool_input changed: name=... and/or input=...."""
+    edited = copy.deepcopy(transcript)
+    found = [
+        block for message in edited["messages"]
+        if not isinstance(message["content"], str)
+        for block in message["content"]
+        if block["type"] == "tool_use" and block["input"] == tool_input
+    ]
+    assert len(found) == 1, tool_input
+    found[0].update(changes)
+    return edited
+
+
+def with_extra_call(transcript: dict, name: str, tool_input: dict,
+                    result: dict) -> dict:
+    edited = copy.deepcopy(transcript)
+    edited["messages"] += [
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "extra", "name": name,
+             "input": tool_input}]},
+        answers(("extra", result)),
+    ]
+    return edited
+
+
+class TestCalcCalls(unittest.TestCase):
+    def test_run_1(self):
+        self.assertEqual(calc_calls(read_transcript(RUN_1)), RUN_1_CALLS)
+
+    def test_failed_call_left_out(self):
+        transcript = transcript_of(
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "a", "name": "difference_bp",
+                 "input": {"a": "4.81%", "b": "4.74"}}]},
+            answers(("a", FAILED)),
+        )
+        self.assertEqual(calc_calls(transcript), [])
+
+    def test_data_tools_left_out(self):
+        transcript = transcript_of(
+            calls(("a", "get_boe_series")), answers(("a", OK_BOE)),
+        )
+        self.assertEqual(calc_calls(transcript), [])
+
+
+class TestCheckCalculations(unittest.TestCase):
+    def check(self, brief=None, transcript=None):
+        return check_calculations(
+            brief or read_brief(RUN_2),
+            transcript or read_transcript(RUN_2),
+        )
+
+    def test_both_runs_pass(self):
+        for run in (RUN_1, RUN_2):
+            with self.subTest(run=run.name):
+                self.assertEqual(
+                    check_calculations(read_brief(run), read_transcript(run)),
+                    CheckResult("C4", True, (
+                        "Derived figures from matching calculator calls: 7",
+                    )),
+                )
+
+    def test_wrong_input(self):
+        transcript = edit_call(
+            read_transcript(RUN_2), {"a": "4.81", "b": "4.74"},
+            input={"a": "4.81", "b": "4.73"},
+        )
+        self.assertEqual(self.check(transcript=transcript), CheckResult(
+            "C4", False, ("2y change: no difference_bp(4.81, 4.74) call giving 7",),
+        ))
+
+    def test_wrong_first_input(self):
+        transcript = edit_call(
+            read_transcript(RUN_2), {"a": "4.98", "b": "4.88"},
+            input={"a": "4.99", "b": "4.88"},
+        )
+        self.assertEqual(self.check(transcript=transcript).details, (
+            "10y change: no difference_bp(4.98, 4.88) call giving 10",
+        ))
+
+    def test_change_without_baseline_skipped(self):
+        # C2 reports a change shown with no baseline; C4 skips it.
+        transcript = run_with("2026-12-18", ("get_boe_series", boe(
+            ("sonia", "2026-12-15", "3.9850"),
+            ("sonia", "2026-12-16", "3.9867"))))
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW
+        self.assertEqual(check_calculations(brief, transcript), CheckResult(
+            "C4", True,
+            ("Derived figures from matching calculator calls: 0",),
+        ))
+
+    def test_spread_without_baseline_needs_latest_only(self):
+        transcript = run_with("2026-12-18", ("get_treasury_par_curve",
+            treasury(("2y", "2026-12-17", "4.80"),
+                     ("2y", "2026-12-18", "4.81"),
+                     ("10y", "2026-12-17", "4.97"),
+                     ("10y", "2026-12-18", "4.98"))))
+        brief = TABLE_1_HEADER + (
+            "\n| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 (latest) | 17 |\n"
+            "| 2026-12-11 (baseline) | 14 |\n"
+            "| Weekly change | 3 |\n"
+        )
+        self.assertEqual(check_calculations(brief, transcript).details, (
+            "2s10s latest: no difference_bp(4.98, 4.81) call giving 17",
+        ))
+
+    def test_reversed_inputs(self):
+        transcript = edit_call(
+            read_transcript(RUN_2), {"a": "4.81", "b": "4.74"},
+            input={"a": "4.74", "b": "4.81"},
+        )
+        self.assertEqual(self.check(transcript=transcript).details, (
+            "2y change: no difference_bp(4.81, 4.74) call giving 7",
+        ))
+
+    def test_inputs_matched_as_numbers(self):
+        transcript = edit_call(
+            read_transcript(RUN_2), {"a": "4.0000", "b": "4.0000"},
+            input={"a": "4.0", "b": "4"},
+        )
+        self.assertTrue(self.check(transcript=transcript).passed)
+
+    def test_wrong_calculator(self):
+        transcript = edit_call(
+            read_transcript(RUN_2), {"a": "17", "b": "14"},
+            name="difference_bp",
+        )
+        self.assertEqual(self.check(transcript=transcript).details, (
+            "2s10s change: no subtract_bp(17, 14) call giving 3",
+        ))
+
+    def test_spread_level_calls_required(self):
+        transcript = edit_call(
+            read_transcript(RUN_2), {"a": "4.88", "b": "4.74"},
+            input={"a": "4.88", "b": "4.75"},
+        )
+        self.assertEqual(self.check(transcript=transcript).details, (
+            "2s10s baseline: no difference_bp(4.88, 4.74) call giving 14",
+        ))
+
+    def test_output_must_be_the_brief_figure(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| 8 |"))
+        self.assertEqual(self.check(brief=brief).details, (
+            "2y change: no difference_bp(4.81, 4.74) call giving 8",
+        ))
+
+    def test_extra_calls_allowed(self):
+        transcript = with_extra_call(
+            read_transcript(RUN_2), "difference_bp",
+            {"a": "5", "b": "4"},
+            {"ok": True, "a": "5", "b": "4", "difference_bp": "100"},
+        )
+        self.assertTrue(self.check(transcript=transcript).passed)
+
+    def test_figure_not_shown_is_skipped(self):
+        # C2 reports a missing change; C4 does not repeat it.
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| n/a |"))
+        self.assertEqual(self.check(brief=brief), CheckResult(
+            "C4", True,
+            ("Derived figures from matching calculator calls: 6",),
+        ))
+
+    def test_unavailable_series_skipped(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW + (
+            "| US Treasury 2y | Unavailable | n/a | 7 | n/a |\n"
+        )
+        self.assertEqual(
+            check_calculations(brief, BANK_RATE_ONLY).details,
+            ("bank_rate change: no difference_bp(4.0000, 4.0000) call giving 0",),
+        )
+
+    def test_format_error_fails(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW * 2)
+        result = self.check(brief=brief)
+        self.assertFalse(result.passed)
+        self.assertRegex(result.details[0], "^Table format: .*twice")

@@ -126,33 +126,40 @@ DATA_TOOLS = ("get_boe_series", "get_treasury_par_curve")
 def data_results(transcript: dict) -> dict[str, list[dict]]:
     """The successful results of each data tool, in order.
 
-    A tool_result block names only its tool_use_id, so each
-    result is matched to the tool_use block with that id.
-    Failed results (ok is not True) are left out, so a
-    failed attempt followed by a retry gives one result. A
-    tool with no successful result has no entry. A result
-    whose id matches no call means a malformed transcript,
-    and raises ValueError rather than being skipped.
+    Failed results (ok is not True) are left out, so a failed
+    attempt followed by a retry gives one result. A tool with
+    no successful result has no entry.
     """
-    names = {}
     found = {}
+    for name, _, result in _paired_results(transcript):
+        if name in DATA_TOOLS and result.get("ok") is True:
+            found.setdefault(name, []).append(result)
+    return found
+
+
+def _paired_results(transcript: dict):
+    """(tool name, tool input, decoded result) for every result.
+
+    A tool_result block names only its tool_use_id, so each
+    result is matched to the tool_use block with that id. A
+    result whose id matches no call means a malformed
+    transcript, and raises ValueError rather than being skipped.
+    """
+    calls = {}
     for message in transcript["messages"]:
         if isinstance(message["content"], str):  # plain-text turn
             continue
         for block in message["content"]:
             if block["type"] == "tool_use":
-                names[block["id"]] = block["name"]
+                calls[block["id"]] = (block["name"], block["input"])
             elif block["type"] == "tool_result":
                 tool_use_id = block["tool_use_id"]
-                if tool_use_id not in names:
+                if tool_use_id not in calls:
                     raise ValueError(
                         f"Tool result {tool_use_id!r} has no matching call"
                     )
-                result = json.loads(block["content"])
-                name = names[tool_use_id]
-                if name in DATA_TOOLS and result.get("ok") is True:
-                    found.setdefault(name, []).append(result)
-    return found
+                name, tool_input = calls[tool_use_id]
+                yield name, tool_input, json.loads(block["content"])
 
 
 # The key each data tool's observations use for the series.
@@ -542,3 +549,86 @@ def check_baseline_dates(brief: str, transcript: dict) -> CheckResult:
     return CheckResult(
         "C3", True, (f"Baseline dates match rule B for {checked} series",)
     )
+
+
+CALC_TOOLS = ("difference_bp", "subtract_bp")
+
+
+def calc_calls(transcript: dict) -> list[dict]:
+    """Every successful calculator call: tool, a, b and its
+    output (difference_bp), in the order the results appear."""
+    return [
+        {"tool": name, "a": tool_input["a"], "b": tool_input["b"],
+         "difference_bp": result["difference_bp"]}
+        for name, tool_input, result in _paired_results(transcript)
+        if name in CALC_TOOLS and result.get("ok") is True
+    ]
+
+
+def check_calculations(brief: str, transcript: dict) -> CheckResult:
+    """C4: each derived figure the brief shows is the output of
+    a calculator call with the oracle's inputs.
+
+    Required: difference_bp(latest, baseline) for each series'
+    change; difference_bp(10y, 2y) for the 2s10s latest and
+    baseline; subtract_bp(latest spread, baseline spread) for
+    the 2s10s change. Inputs match as numbers ("4.0" equals
+    "4.0000"), in order; the output must equal the brief's
+    figure. Extra calls are fine. A figure the brief does not
+    show, or that the oracle has no data for, is skipped:
+    C2 reports those.
+    """
+    try:
+        tables = parse_tables(brief)
+    except TableFormatError as error:
+        return CheckResult("C4", False, (f"Table format: {error}",))
+    calls = calc_calls(transcript)
+    problems = []
+    required = _required_calls(tables, expected(transcript),
+                               _merged_points(transcript))
+    for label, tool, a, b, shown in required:
+        if not any(_call_matches(call, tool, a, b, shown) for call in calls):
+            problems.append(
+                f"{label}: no {tool}({a}, {b}) call giving {shown}"
+            )
+    if problems:
+        return CheckResult("C4", False, tuple(problems))
+    return CheckResult("C4", True, (
+        f"Derived figures from matching calculator calls: {len(required)}",
+    ))
+
+
+def _required_calls(tables: dict, oracle: dict, points: dict) -> list:
+    """(label, tool, a, b, figure shown) for each derived figure."""
+    required = []
+    for name in LEVEL_SERIES:
+        want, row = oracle[name], tables["levels"].get(name)
+        if (want and want["baseline"] is not None
+                and row and row["change"] is not None):
+            required.append((f"{name} change", "difference_bp",
+                             want["latest"], want["baseline"], row["change"]))
+    want, spread = oracle["2s10s"], tables["spread"]
+    if not (want and spread):
+        return required
+    two, ten = points["2y"], points["10y"]
+    on = want["date"]
+    if spread["latest"] is not None:
+        required.append(("2s10s latest", "difference_bp",
+                         ten[on], two[on], spread["latest"]))
+    if want["baseline"] is not None:
+        on = want["baseline_date"]
+        if spread["baseline"] is not None:
+            required.append(("2s10s baseline", "difference_bp",
+                             ten[on], two[on], spread["baseline"]))
+        if spread["change"] is not None:
+            required.append(("2s10s change", "subtract_bp",
+                             _show(want["latest"]), _show(want["baseline"]),
+                             spread["change"]))
+    return required
+
+
+def _call_matches(call: dict, tool: str, a: str, b: str, shown: str) -> bool:
+    return (call["tool"] == tool
+            and Decimal(call["a"]) == Decimal(a)
+            and Decimal(call["b"]) == Decimal(b)
+            and Decimal(call["difference_bp"]) == Decimal(shown))
