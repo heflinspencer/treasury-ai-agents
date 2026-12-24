@@ -1,12 +1,19 @@
 import json
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 from eval_checks import (
     CheckResult,
     brief_body,
     brief_figures,
+    check_baseline_dates,
     check_figures_traced,
+    check_table_values,
+    data_results,
+    TableFormatError,
+    expected,
+    parse_tables,
     result_numbers,
 )
 
@@ -36,6 +43,28 @@ def results(*payloads: dict) -> dict:
          "content": json.dumps(payload)}
         for i, payload in enumerate(payloads)
     ]}
+
+
+def calls(*id_names: tuple[str, str]) -> dict:
+    """One assistant message of tool_use blocks with given ids."""
+    return {"role": "assistant", "content": [
+        {"type": "tool_use", "id": i, "name": name, "input": {}}
+        for i, name in id_names
+    ]}
+
+
+def answers(*id_payloads: tuple[str, dict]) -> dict:
+    """One user message of tool_result blocks for given ids."""
+    return {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": i,
+         "content": json.dumps(payload)}
+        for i, payload in id_payloads
+    ]}
+
+
+OK_BOE = {"ok": True, "source": "Bank of England IADB"}
+OK_TREASURY = {"ok": True, "source": "US Treasury"}
+FAILED = {"ok": False, "error_type": "fetch_failed", "message": "x"}
 
 
 def tool_use(name: str, tool_input: dict) -> dict:
@@ -252,3 +281,563 @@ class TestCheckFiguresTraced(unittest.TestCase):
         self.assertEqual(result, CheckResult(
             "C1", False, ("No figures found in the brief",),
         ))
+
+
+class TestDataResults(unittest.TestCase):
+    def test_run_1(self):
+        found = data_results(read_transcript(RUN_1))
+        self.assertEqual(sorted(found), [
+            "get_boe_series", "get_treasury_par_curve",
+        ])
+        boe, = found["get_boe_series"]
+        treasury, = found["get_treasury_par_curve"]
+        self.assertEqual(boe["source"], "Bank of England IADB")
+        self.assertEqual(len(boe["observations"]), 19)
+        self.assertEqual(len(treasury["observations"]), 22)
+
+    def test_calculator_results_excluded(self):
+        transcript = transcript_of(
+            calls(("a", "get_boe_series"), ("b", "difference_bp")),
+            answers(("a", OK_BOE), ("b", {"ok": True})),
+        )
+        self.assertEqual(
+            data_results(transcript), {"get_boe_series": [OK_BOE]}
+        )
+
+    def test_failed_then_successful_retry(self):
+        transcript = transcript_of(
+            calls(("a", "get_treasury_par_curve")),
+            answers(("a", FAILED)),
+            calls(("b", "get_treasury_par_curve")),
+            answers(("b", OK_TREASURY)),
+        )
+        self.assertEqual(
+            data_results(transcript),
+            {"get_treasury_par_curve": [OK_TREASURY]},
+        )
+
+    def test_only_failures_gives_no_entry(self):
+        transcript = transcript_of(
+            calls(("a", "get_treasury_par_curve")),
+            answers(("a", FAILED)),
+        )
+        self.assertEqual(data_results(transcript), {})
+
+    def test_two_successes_kept_in_call_order(self):
+        first = {**OK_BOE, "n": "1"}
+        second = {**OK_BOE, "n": "2"}
+        transcript = transcript_of(
+            calls(("a", "get_boe_series"), ("b", "get_boe_series")),
+            answers(("a", first), ("b", second)),
+        )
+        self.assertEqual(
+            data_results(transcript),
+            {"get_boe_series": [first, second]},
+        )
+
+    def test_paired_by_id_not_position(self):
+        # Results arrive in a different order from the calls.
+        transcript = transcript_of(
+            calls(("a", "get_boe_series"),
+                  ("b", "get_treasury_par_curve")),
+            answers(("b", OK_TREASURY), ("a", OK_BOE)),
+        )
+        self.assertEqual(data_results(transcript), {
+            "get_boe_series": [OK_BOE],
+            "get_treasury_par_curve": [OK_TREASURY],
+        })
+
+    def test_result_without_a_call_raises(self):
+        transcript = transcript_of(answers(("zz", OK_BOE)))
+        with self.assertRaisesRegex(ValueError, "zz"):
+            data_results(transcript)
+
+
+def boe(*rows: tuple[str, str, str]) -> dict:
+    """A successful get_boe_series result: (series, date, value)."""
+    return {"ok": True, "observations": [
+        {"series": s, "date": d, "value": v} for s, d, v in rows
+    ]}
+
+
+def treasury(*rows: tuple[str, str, str]) -> dict:
+    """A successful get_treasury_par_curve result: (tenor, date, value)."""
+    return {"ok": True, "observations": [
+        {"tenor": t, "date": d, "value": v} for t, d, v in rows
+    ]}
+
+
+def run_with(week_ending: str, *name_results: tuple[str, dict]) -> dict:
+    """A transcript with a window and one call per (name, result)."""
+    ids = [(f"t{i}", name) for i, (name, _) in enumerate(name_results)]
+    return {
+        "window": {"week_ending": week_ending},
+        "messages": [
+            calls(*ids),
+            answers(*[(i, result) for (i, _), (_, result)
+                      in zip(ids, name_results)]),
+        ],
+    }
+
+
+def series(latest, on, baseline, baseline_on, change) -> dict:
+    return {"latest": latest, "date": on, "baseline": baseline,
+            "baseline_date": baseline_on, "change_bp": change}
+
+
+# Run 1 and run 2, week ending 18 Dec: the figures traced by
+# hand after the first live run (design doc, "First live run").
+WEEK_18_DEC_EXPECTED = {
+    "bank_rate": series("4.0000", "2026-12-17", "4.0000",
+                        "2026-12-10", Decimal("0")),
+    "sonia": series("3.9867", "2026-12-16", "3.9856",
+                    "2026-12-09", Decimal("0.11")),
+    "2y": series("4.81", "2026-12-18", "4.74", "2026-12-11",
+                 Decimal("7")),
+    "10y": series("4.98", "2026-12-18", "4.88", "2026-12-11",
+                  Decimal("10")),
+    "2s10s": series(Decimal("17"), "2026-12-18", Decimal("14"),
+                    "2026-12-11", Decimal("3")),
+}
+
+
+class TestExpected(unittest.TestCase):
+    def test_run_1(self):
+        self.assertEqual(
+            expected(read_transcript(RUN_1)), WEEK_18_DEC_EXPECTED
+        )
+
+    def test_run_2(self):
+        self.assertEqual(
+            expected(read_transcript(RUN_2)), WEEK_18_DEC_EXPECTED
+        )
+
+    def test_baseline_before_a_holiday(self):
+        # S3: latest 18 Nov; 11 Nov (day minus 7) is a holiday,
+        # so the baseline is 10 Nov, not the later 12 Nov.
+        transcript = run_with("2026-11-18", ("get_treasury_par_curve",
+            treasury(("2y", "2026-11-10", "4.73"),
+                     ("2y", "2026-11-12", "4.86"),
+                     ("2y", "2026-11-18", "4.80"),
+                     ("10y", "2026-11-10", "4.98"),
+                     ("10y", "2026-11-12", "5.10"),
+                     ("10y", "2026-11-18", "5.07"))))
+        result = expected(transcript)
+        self.assertEqual(result["2y"], series(
+            "4.80", "2026-11-18", "4.73", "2026-11-10", Decimal("7")))
+        self.assertEqual(result["10y"], series(
+            "5.07", "2026-11-18", "4.98", "2026-11-10", Decimal("9")))
+        self.assertEqual(result["2s10s"], series(
+            Decimal("27"), "2026-11-18", Decimal("25"),
+            "2026-11-10", Decimal("2")))
+
+    def test_inverted_curve(self):
+        transcript = run_with("2026-11-18", ("get_treasury_par_curve",
+            treasury(("2y", "2026-11-11", "4.90"),
+                     ("2y", "2026-11-18", "4.95"),
+                     ("10y", "2026-11-11", "4.20"),
+                     ("10y", "2026-11-18", "4.10"))))
+        self.assertEqual(expected(transcript)["2s10s"], series(
+            # 18th: 4.10 - 4.95; 11th: 4.20 - 4.90.
+            Decimal("-85"), "2026-11-18", Decimal("-70"),
+            "2026-11-11", Decimal("-15")))
+
+    def test_rows_after_week_ending_ignored(self):
+        transcript = run_with("2026-12-17", ("get_boe_series", boe(
+            ("bank_rate", "2026-12-10", "4.0000"),
+            ("bank_rate", "2026-12-17", "4.0000"),
+            ("bank_rate", "2026-12-18", "4.2500"))))
+        self.assertEqual(expected(transcript)["bank_rate"], series(
+            "4.0000", "2026-12-17", "4.0000", "2026-12-10",
+            Decimal("0")))
+
+    def test_no_baseline_in_range(self):
+        transcript = run_with("2026-12-18", ("get_boe_series", boe(
+            ("sonia", "2026-12-15", "3.9850"),
+            ("sonia", "2026-12-16", "3.9867"))))
+        self.assertEqual(expected(transcript)["sonia"], series(
+            "3.9867", "2026-12-16", None, None, None))
+
+    def test_source_missing_gives_none(self):
+        # S4/S5: Treasury failed or returned nothing usable.
+        transcript = run_with("2026-12-18", ("get_boe_series", boe(
+            ("bank_rate", "2026-12-10", "4.0000"),
+            ("bank_rate", "2026-12-17", "4.0000"))))
+        result = expected(transcript)
+        self.assertIsNotNone(result["bank_rate"])
+        for key in ("sonia", "2y", "10y", "2s10s"):
+            self.assertIsNone(result[key], key)
+
+    def test_split_calls_are_merged(self):
+        transcript = run_with(
+            "2026-12-18",
+            ("get_boe_series", boe(
+                ("bank_rate", "2026-12-10", "4.0000"),
+                ("bank_rate", "2026-12-17", "4.0000"))),
+            ("get_boe_series", boe(
+                ("sonia", "2026-12-09", "3.9856"),
+                ("sonia", "2026-12-16", "3.9867"))),
+        )
+        result = expected(transcript)
+        self.assertEqual(result["bank_rate"]["date"], "2026-12-17")
+        self.assertEqual(result["sonia"]["change_bp"], Decimal("0.11"))
+
+    def test_repeated_identical_rows_are_fine(self):
+        rows = (("bank_rate", "2026-12-10", "4.0000"),
+                ("bank_rate", "2026-12-17", "4.0000"))
+        transcript = run_with(
+            "2026-12-18",
+            ("get_boe_series", boe(*rows)),
+            ("get_boe_series", boe(*rows)),
+        )
+        self.assertEqual(
+            expected(transcript)["bank_rate"]["latest"], "4.0000"
+        )
+
+    def test_conflicting_values_raise(self):
+        transcript = run_with(
+            "2026-12-18",
+            ("get_boe_series", boe(("sonia", "2026-12-16", "3.9867"))),
+            ("get_boe_series", boe(("sonia", "2026-12-16", "3.9870"))),
+        )
+        with self.assertRaisesRegex(ValueError, "sonia.*2026-12-16"):
+            expected(transcript)
+
+    def test_spread_needs_both_tenors_on_the_date(self):
+        # 10y missing on the 18th: no spread on 2y's latest date.
+        transcript = run_with("2026-12-18", ("get_treasury_par_curve",
+            treasury(("2y", "2026-12-11", "4.74"),
+                     ("2y", "2026-12-18", "4.81"),
+                     ("10y", "2026-12-11", "4.88"))))
+        result = expected(transcript)
+        self.assertEqual(result["2y"]["date"], "2026-12-18")
+        self.assertIsNone(result["2s10s"])
+
+
+TABLE_1_HEADER = (
+    "| Series | Latest | Date | Weekly change (bp) | Baseline date |\n"
+    "|---|---|---|---|---|\n"
+)
+
+
+def level(latest, on, change, baseline_on) -> dict:
+    return {"latest": latest, "date": on, "change": change,
+            "baseline_date": baseline_on}
+
+
+WEEK_18_DEC_TABLES = {
+    "levels": {
+        "bank_rate": level("4.0000", "2026-12-17", "0", "2026-12-10"),
+        "sonia": level("3.9867", "2026-12-16", "0.11", "2026-12-09"),
+        "2y": level("4.81", "2026-12-18", "7", "2026-12-11"),
+        "10y": level("4.98", "2026-12-18", "10", "2026-12-11"),
+    },
+    "spread": {
+        "latest": "17", "latest_date": "2026-12-18",
+        "baseline": "14", "baseline_date": "2026-12-11",
+        "change": "3",
+    },
+}
+
+
+class TestParseTables(unittest.TestCase):
+    def test_run_1(self):
+        # % suffixes; Table 2 header "Spread (bp)".
+        self.assertEqual(
+            parse_tables(read_brief(RUN_1)), WEEK_18_DEC_TABLES
+        )
+
+    def test_run_2(self):
+        self.assertEqual(
+            parse_tables(read_brief(RUN_2)), WEEK_18_DEC_TABLES
+        )
+
+    def test_table_1_missing(self):
+        brief = read_brief(RUN_1).replace(
+            "| Weekly change (bp) |", "| Change |"
+        )
+        with self.assertRaisesRegex(TableFormatError, "Table 1"):
+            parse_tables(brief)
+
+    def test_wrong_number_of_cells(self):
+        brief = TABLE_1_HEADER + "| SONIA | 3.9867 | 2026-12-16 | 0.11 |\n"
+        with self.assertRaisesRegex(TableFormatError, "SONIA"):
+            parse_tables(brief)
+
+    def test_unknown_label(self):
+        brief = TABLE_1_HEADER + "| SOFR | 3.90 | 2026-12-17 | 1 | 2026-12-10 |\n"
+        with self.assertRaisesRegex(TableFormatError, "SOFR"):
+            parse_tables(brief)
+
+    def test_label_matching_two_series(self):
+        brief = TABLE_1_HEADER + (
+            "| 2y and 10y spread | 17 | 2026-12-18 | 3 | 2026-12-11 |\n"
+        )
+        with self.assertRaisesRegex(TableFormatError, "2y and 10y"):
+            parse_tables(brief)
+
+    def test_series_twice(self):
+        row = "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n"
+        with self.assertRaisesRegex(TableFormatError, "twice"):
+            parse_tables(TABLE_1_HEADER + row + row)
+
+    def test_label_forms_and_unavailable_cells(self):
+        brief = TABLE_1_HEADER + (
+            "| US Treasury 2-year | Unavailable | n/a | \u2014 | n/a |\n"
+            "| UK Bank Rate | 4.0000% | 2026-12-17 | +0 bp | 2026-12-10 |\n"
+            "| US 10Y | 4.98 | 2026-12-18 | \u221210 | 2026-12-11 |\n"
+        )
+        result = parse_tables(brief)
+        self.assertEqual(result["levels"], {
+            "2y": level(None, None, None, None),
+            "bank_rate": level("4.0000", "2026-12-17", "0", "2026-12-10"),
+            "10y": level("4.98", "2026-12-18", "-10", "2026-12-11"),
+        })
+        self.assertIsNone(result["spread"])
+
+    def test_rows_end_at_first_non_table_line(self):
+        brief = TABLE_1_HEADER + (
+            "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n"
+            "\n| SOFR | not | part | of | it |\n"
+        )
+        self.assertEqual(list(parse_tables(brief)["levels"]), ["sonia"])
+
+    def test_spread_unknown_row(self):
+        brief = TABLE_1_HEADER + (
+            "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n\n"
+            "| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 (latest) | 17 |\n"
+            "| Average | 15 |\n"
+        )
+        with self.assertRaisesRegex(TableFormatError, "Average"):
+            parse_tables(brief)
+
+    def test_spread_row_twice(self):
+        brief = TABLE_1_HEADER + (
+            "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n\n"
+            "| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 (latest) | 17 |\n"
+            "| 2026-12-17 (latest) | 16 |\n"
+        )
+        with self.assertRaisesRegex(TableFormatError, "twice"):
+            parse_tables(brief)
+
+    def test_spread_negative_and_missing_change(self):
+        brief = TABLE_1_HEADER + (
+            "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n\n"
+            "| Date | Spread (bp) |\n|---|---|\n"
+            "| 2026-11-18 (latest) | \u221285 |\n"
+            "| 2026-11-11 (baseline) | -70 |\n"
+        )
+        self.assertEqual(parse_tables(brief)["spread"], {
+            "latest": "-85", "latest_date": "2026-11-18",
+            "baseline": "-70", "baseline_date": "2026-11-11",
+            "change": None,
+        })
+
+    def test_cells_with_extra_text_are_not_values(self):
+        # Exact quoting is the rule: "4.81 (est.)" is not "4.81".
+        brief = TABLE_1_HEADER + (
+            "| SONIA | 3.9867 (prov.) | 2026-12-16 (lag) | 0.11 | 2026-12-09 |\n"
+        )
+        self.assertEqual(
+            parse_tables(brief)["levels"]["sonia"],
+            level(None, None, "0.11", "2026-12-09"),
+        )
+
+    def test_spread_row_with_wrong_number_of_cells(self):
+        brief = TABLE_1_HEADER + (
+            "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n\n"
+            "| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 (latest) | 17 | bp |\n"
+        )
+        with self.assertRaisesRegex(TableFormatError, "2 cells"):
+            parse_tables(brief)
+
+
+# Run 2's 2y row and 2s10s rows, as written, for editing.
+RUN_2_2Y_ROW = "| US Treasury 2y | 4.81 | 2026-12-18 | 7 | 2026-12-11 |"
+RUN_2_SONIA_ROW = "| SONIA | 3.9867 | 2026-12-16 | 0.11 | 2026-12-09 |\n"
+
+
+def run_2_with(old: str, new: str) -> str:
+    brief = read_brief(RUN_2)
+    assert brief.count(old) == 1, old
+    return brief.replace(old, new)
+
+
+# Only Bank Rate has data: every other series is unavailable.
+BANK_RATE_ONLY = run_with("2026-12-18", ("get_boe_series", boe(
+    ("bank_rate", "2026-12-10", "4.0000"),
+    ("bank_rate", "2026-12-17", "4.0000"))))
+BANK_RATE_ROW = "| Bank Rate | 4.0000 | 2026-12-17 | 0 | 2026-12-10 |\n"
+
+
+class TestCheckTableValues(unittest.TestCase):
+    def check(self, brief, transcript=None):
+        return check_table_values(
+            brief, transcript or read_transcript(RUN_2)
+        )
+
+    def test_both_runs_pass(self):
+        for run in (RUN_1, RUN_2):
+            with self.subTest(run=run.name):
+                self.assertEqual(
+                    check_table_values(
+                        read_brief(run), read_transcript(run)
+                    ),
+                    CheckResult("C2", True, (
+                        "All table values match the oracle",
+                    )),
+                )
+
+    def test_level_compared_as_exact_string(self):
+        # Numerically equal, but not the value as sent.
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 4.81 |", "| 4.810 |"))
+        self.assertEqual(self.check(brief), CheckResult("C2", False, (
+            "2y latest: brief 4.810, expected 4.81",
+        )))
+
+    def test_change_compared_as_number(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| 7.0 |"))
+        self.assertTrue(self.check(brief).passed)
+
+    def test_wrong_change(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| 8 |"))
+        self.assertEqual(self.check(brief).details, (
+            "2y change: brief 8, expected 7",
+        ))
+
+    def test_wrong_date(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 2026-12-18 |", "| 2026-12-17 |"))
+        self.assertEqual(self.check(brief).details, (
+            "2y date: brief 2026-12-17, expected 2026-12-18",
+        ))
+
+    def test_every_mismatch_listed_in_order(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 4.81 | 2026-12-18 | 7 |", "| 4.82 | 2026-12-18 | 8 |"))
+        brief = brief.replace("| 2026-12-18 (latest) | 17 |",
+                              "| 2026-12-18 (latest) | 18 |")
+        self.assertEqual(self.check(brief).details, (
+            "2y latest: brief 4.82, expected 4.81",
+            "2y change: brief 8, expected 7",
+            "2s10s latest: brief 18, expected 17",
+        ))
+
+    def test_spread_date_baseline_and_change(self):
+        brief = run_2_with("| 2026-12-18 (latest) | 17 |",
+                           "| 2026-12-17 (latest) | 17 |")
+        brief = brief.replace("| 2026-12-11 (baseline) | 14 |",
+                              "| 2026-12-11 (baseline) | 15 |")
+        brief = brief.replace("| Weekly change | 3 |",
+                              "| Weekly change | 2 |")
+        self.assertEqual(self.check(brief).details, (
+            "2s10s date: brief 2026-12-17, expected 2026-12-18",
+            "2s10s baseline: brief 15, expected 14",
+            "2s10s change: brief 2, expected 3",
+        ))
+
+    def test_missing_row(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, "")
+        self.assertEqual(self.check(brief).details, (
+            "sonia: missing from Table 1",
+        ))
+
+    def test_format_error_fails(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW.replace(
+            "SONIA", "SOFR"))
+        result = self.check(brief)
+        self.assertFalse(result.passed)
+        self.assertRegex(result.details[0], "^Table format: .*SOFR")
+
+    def test_spread_missing(self):
+        brief = run_2_with("| Date | Spread |", "| Day | Spread |")
+        self.assertEqual(self.check(brief).details, (
+            "2s10s: Table 2 missing",
+        ))
+
+    def test_unavailable_series_shown_as_unavailable(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW + (
+            "| US Treasury 2y | Unavailable | n/a | n/a | n/a |\n"
+        )
+        self.assertTrue(self.check(brief, BANK_RATE_ONLY).passed)
+
+    def test_unavailable_series_with_figures_fails(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW + (
+            "| US Treasury 2y | 4.81 | n/a | 7 | n/a |\n"
+            "\n| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 (latest) | 17 |\n"
+        )
+        self.assertEqual(self.check(brief, BANK_RATE_ONLY).details, (
+            "2y: no data in tool results, but the brief shows 4.81, 7",
+            "2s10s: no data in tool results, but the brief shows 17",
+        ))
+
+    def test_change_shown_without_a_baseline(self):
+        transcript = run_with("2026-12-18", ("get_boe_series", boe(
+            ("sonia", "2026-12-15", "3.9850"),
+            ("sonia", "2026-12-16", "3.9867"))))
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW
+        self.assertEqual(self.check(brief, transcript).details, (
+            "sonia change: brief 0.11, expected none",
+        ))
+
+
+class TestCheckBaselineDates(unittest.TestCase):
+    def test_both_runs_pass(self):
+        for run in (RUN_1, RUN_2):
+            with self.subTest(run=run.name):
+                self.assertEqual(
+                    check_baseline_dates(
+                        read_brief(run), read_transcript(run)
+                    ),
+                    CheckResult("C3", True, (
+                        "Baseline dates match rule B for 5 series",
+                    )),
+                )
+
+    def test_wrong_level_baseline(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 2026-12-11 |", "| 2026-12-10 |"))
+        self.assertEqual(
+            check_baseline_dates(brief, read_transcript(RUN_2)),
+            CheckResult("C3", False, (
+                "2y baseline date: brief 2026-12-10, expected 2026-12-11",
+            )),
+        )
+
+    def test_wrong_spread_baseline(self):
+        brief = run_2_with("| 2026-12-11 (baseline) |",
+                           "| 2026-12-10 (baseline) |")
+        self.assertEqual(
+            check_baseline_dates(brief, read_transcript(RUN_2)).details,
+            ("2s10s baseline date: brief 2026-12-10, "
+             "expected 2026-12-11",),
+        )
+
+    def test_format_error_fails(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW * 2)
+        result = check_baseline_dates(brief, read_transcript(RUN_2))
+        self.assertFalse(result.passed)
+        self.assertRegex(result.details[0], "^Table format: .*twice")
+
+    def test_unavailable_series_skipped(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW
+        self.assertEqual(
+            check_baseline_dates(brief, BANK_RATE_ONLY),
+            CheckResult("C3", True, (
+                "Baseline dates match rule B for 1 series",
+            )),
+        )
+
+    def test_spread_expected_but_no_table(self):
+        brief = run_2_with("| Date | Spread |", "| Day | Spread |")
+        self.assertEqual(
+            check_baseline_dates(brief, read_transcript(RUN_2)).details,
+            ("2s10s: Table 2 missing",),
+        )

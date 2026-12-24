@@ -7,6 +7,8 @@ and its transcript (.transcript.json). No network, no API.
 import json
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
 
 # A line that starts the Sources or Attribution section:
 # "**Sources:**", "**Sources**", "## Sources", "Attribution:".
@@ -115,4 +117,428 @@ def check_figures_traced(brief: str, transcript: dict) -> CheckResult:
         )
     return CheckResult(
         "C1", True, (f"{len(figures)} figures, all in tool results",)
+    )
+
+
+DATA_TOOLS = ("get_boe_series", "get_treasury_par_curve")
+
+
+def data_results(transcript: dict) -> dict[str, list[dict]]:
+    """The successful results of each data tool, in order.
+
+    A tool_result block names only its tool_use_id, so each
+    result is matched to the tool_use block with that id.
+    Failed results (ok is not True) are left out, so a
+    failed attempt followed by a retry gives one result. A
+    tool with no successful result has no entry. A result
+    whose id matches no call means a malformed transcript,
+    and raises ValueError rather than being skipped.
+    """
+    names = {}
+    found = {}
+    for message in transcript["messages"]:
+        if isinstance(message["content"], str):  # plain-text turn
+            continue
+        for block in message["content"]:
+            if block["type"] == "tool_use":
+                names[block["id"]] = block["name"]
+            elif block["type"] == "tool_result":
+                tool_use_id = block["tool_use_id"]
+                if tool_use_id not in names:
+                    raise ValueError(
+                        f"Tool result {tool_use_id!r} has no matching call"
+                    )
+                result = json.loads(block["content"])
+                name = names[tool_use_id]
+                if name in DATA_TOOLS and result.get("ok") is True:
+                    found.setdefault(name, []).append(result)
+    return found
+
+
+# The key each data tool's observations use for the series.
+_SERIES_FIELD = {"get_boe_series": "series", "get_treasury_par_curve": "tenor"}
+LEVEL_SERIES = ("bank_rate", "sonia", "2y", "10y")
+_BP = Decimal(100)
+
+
+def expected(transcript: dict) -> dict[str, dict | None]:
+    """The oracle: what the brief's tables should say.
+
+    Built only from the data tools' results in the transcript,
+    with its own Decimal arithmetic (not calc_tool), so a bug
+    in the agent's calculator cannot also hide here. For each
+    of LEVEL_SERIES and "2s10s": latest and date (rule B: the
+    latest observation on or before week_ending), baseline
+    and baseline_date (the latest on or before date - 7 days)
+    and change_bp. Levels stay strings as sent; spreads and
+    changes are Decimal. None for a series with no data;
+    baseline fields None if no observation is old enough.
+    """
+    week_ending = transcript["window"]["week_ending"]
+    points = _merged_points(transcript)
+    result = {
+        name: _level(points.get(name, {}), week_ending)
+        for name in LEVEL_SERIES
+    }
+    result["2s10s"] = _spread(
+        points.get("2y", {}), points.get("10y", {}), week_ending
+    )
+    return result
+
+
+def _merged_points(transcript: dict) -> dict[str, dict[str, str]]:
+    """{series: {date: value}} from every successful data result.
+
+    Calls are merged, so a BoE request split by series loses
+    nothing. The same series and date with two different
+    values raises ValueError: the oracle cannot choose.
+    """
+    points = {}
+    for tool, results in data_results(transcript).items():
+        field = _SERIES_FIELD[tool]
+        for result in results:
+            for row in result["observations"]:
+                name, on, value = row[field], row["date"], row["value"]
+                seen = points.setdefault(name, {}).setdefault(on, value)
+                if seen != value:
+                    raise ValueError(
+                        f"Conflicting values for {name} on {on}: "
+                        f"{seen} and {value}"
+                    )
+    return points
+
+
+def _rule_b(dates, week_ending: str) -> tuple[str, str | None] | None:
+    """(latest, baseline) dates by rule B, or None if no date
+    is on or before week_ending. ISO strings compare as dates."""
+    usable = sorted(d for d in dates if d <= week_ending)
+    if not usable:
+        return None
+    latest = usable[-1]
+    cutoff = (date.fromisoformat(latest) - timedelta(days=7)).isoformat()
+    earlier = [d for d in usable if d <= cutoff]
+    return latest, (earlier[-1] if earlier else None)
+
+
+def _row(points: dict, latest: str, baseline: str | None, change) -> dict:
+    return {
+        "latest": points[latest],
+        "date": latest,
+        "baseline": points[baseline] if baseline else None,
+        "baseline_date": baseline,
+        "change_bp": change,
+    }
+
+
+def _level(points: dict[str, str], week_ending: str) -> dict | None:
+    dates = _rule_b(points, week_ending)
+    if dates is None:
+        return None
+    latest, baseline = dates
+    change = None
+    if baseline:
+        change = (Decimal(points[latest]) - Decimal(points[baseline])) * _BP
+    return _row(points, latest, baseline, change)
+
+
+def _spread(two: dict[str, str], ten: dict[str, str],
+            week_ending: str) -> dict | None:
+    """10y minus 2y in bp, on dates both tenors have.
+
+    Defined only if 2y and 10y have the same latest date, so
+    the 2s10s rows never show a date the level rows do not.
+    """
+    spreads = {
+        on: (Decimal(ten[on]) - Decimal(two[on])) * _BP
+        for on in two if on in ten
+    }
+    dates = _rule_b(spreads, week_ending)
+    if dates is None:
+        return None
+    latest, baseline = dates
+    if (_rule_b(two, week_ending)[0] != latest
+            or _rule_b(ten, week_ending)[0] != latest):
+        return None
+    change = spreads[latest] - spreads[baseline] if baseline else None
+    return _row(spreads, latest, baseline, change)
+
+
+class TableFormatError(ValueError):
+    """The brief's tables are not in the agreed format."""
+
+
+TABLE_1_HEADER = ["Series", "Latest", "Date", "Weekly change (bp)",
+                  "Baseline date"]
+
+# A Table 1 label must match exactly one of these (lower case).
+_LABELS = {
+    "bank_rate": re.compile(r"\bbank rate\b"),
+    "sonia": re.compile(r"\bsonia\b"),
+    "2y": re.compile(r"\b2(?:y|-year)\b"),
+    "10y": re.compile(r"\b10(?:y|-year)\b"),
+}
+
+# Table 2 row kinds, keyed by how the first cell marks them.
+_SPREAD_ROWS = {"(latest)": "latest", "(baseline)": "baseline"}
+
+
+def parse_tables(brief: str) -> dict:
+    """Read the brief's two tables as a reader sees them.
+
+    Table 1 (found by its exact header) gives "levels":
+    {series: {latest, date, change, baseline_date}}. Table 2
+    (header "Date" then "Spread...") gives "spread": {latest,
+    latest_date, baseline, baseline_date, change}, or None if
+    absent. A cell that is not a figure or an ISO date becomes
+    None ("Unavailable"). Anything outside the agreed format
+    raises TableFormatError: a missing Table 1, a row with the
+    wrong number of cells, a label matching no series or more
+    than one, a series or spread row given twice.
+    """
+    lines = brief.splitlines()
+    rows = _table_rows(lines, lambda cells: cells == TABLE_1_HEADER)
+    if rows is None:
+        raise TableFormatError(
+            "Table 1 not found: expected header "
+            + " | ".join(TABLE_1_HEADER)
+        )
+    levels = {}
+    for cells in rows:
+        if len(cells) != 5:
+            raise TableFormatError(
+                f"Table 1 row has {len(cells)} cells, expected 5: "
+                + " | ".join(cells)
+            )
+        name = _series_for(cells[0])
+        if name in levels:
+            raise TableFormatError(f"{name} appears twice in Table 1")
+        levels[name] = {
+            "latest": _figure(cells[1]),
+            "date": _iso_date(cells[2]),
+            "change": _figure(cells[3]),
+            "baseline_date": _iso_date(cells[4]),
+        }
+    return {"levels": levels, "spread": _spread_table(lines)}
+
+
+def _cells(line: str) -> list[str] | None:
+    """The cells of a Markdown table line, or None if not one."""
+    text = line.strip()
+    if not text.startswith("|"):
+        return None
+    return [cell.strip() for cell in text.strip("|").split("|")]
+
+
+def _table_rows(lines: list[str], is_header) -> list[list[str]] | None:
+    """Data rows of the first table whose header matches, or None.
+
+    Skips the separator line after the header; rows end at
+    the first line that is not a table line.
+    """
+    for i, line in enumerate(lines):
+        cells = _cells(line)
+        if cells is not None and is_header(cells):
+            rows = []
+            for row in lines[i + 2:]:
+                cells = _cells(row)
+                if cells is None:
+                    break
+                rows.append(cells)
+            return rows
+    return None
+
+
+def _series_for(label: str) -> str:
+    matches = [name for name, pattern in _LABELS.items()
+               if pattern.search(label.lower())]
+    if len(matches) != 1:
+        found = ", ".join(matches) if matches else "no series"
+        raise TableFormatError(
+            f"Table 1 label {label!r} must name one series; matches {found}"
+        )
+    return matches[0]
+
+
+def _figure(cell: str) -> str | None:
+    """The figure in a cell, as written, without %, bp or a +
+    sign; the Unicode minus becomes "-". None if not a figure."""
+    text = cell.replace(_UNICODE_MINUS, "-")
+    text = text.replace("%", "").replace("bp", "").strip()
+    text = text.removeprefix("+").strip()
+    return text if _NUMBER.fullmatch(text) else None
+
+
+def _iso_date(cell: str) -> str | None:
+    text = cell.strip()
+    return text if _DATE.fullmatch(text) else None
+
+
+def _spread_table(lines: list[str]) -> dict | None:
+    rows = _table_rows(
+        lines,
+        lambda cells: len(cells) == 2 and cells[0] == "Date"
+        and cells[1].startswith("Spread"),
+    )
+    if rows is None:
+        return None
+    spread = dict.fromkeys(
+        ["latest", "latest_date", "baseline", "baseline_date", "change"]
+    )
+    seen = set()
+    for cells in rows:
+        if len(cells) != 2:
+            raise TableFormatError(
+                "Table 2 row must have 2 cells: " + " | ".join(cells)
+            )
+        label, value = cells
+        kind = _spread_kind(label)
+        if kind in seen:
+            raise TableFormatError(f"Table 2 {kind} row appears twice")
+        seen.add(kind)
+        spread[kind] = _figure(value)
+        if kind != "change":
+            found = _DATE.search(label)
+            spread[f"{kind}_date"] = found.group() if found else None
+    return spread
+
+
+def _spread_kind(label: str) -> str:
+    lowered = label.lower()
+    for marker, kind in _SPREAD_ROWS.items():
+        if marker in lowered:
+            return kind
+    if lowered.startswith("weekly change"):
+        return "change"
+    raise TableFormatError(
+        f"Table 2 row {label!r} is not latest, baseline or weekly change"
+    )
+
+
+def check_table_values(brief: str, transcript: dict) -> CheckResult:
+    """C2: the tables say what the oracle says.
+
+    Levels must be the exact string the source sent; changes
+    and spreads are compared as numbers ("7" equals "7.0").
+    A series the oracle has no data for passes if its row is
+    absent or holds no figures, and fails if it shows one.
+    Baseline dates are C3's.
+    """
+    try:
+        tables = parse_tables(brief)
+    except TableFormatError as error:
+        return CheckResult("C2", False, (f"Table format: {error}",))
+    oracle = expected(transcript)
+    problems = []
+    for name in LEVEL_SERIES:
+        problems += _level_problems(
+            name, oracle[name], tables["levels"].get(name)
+        )
+    problems += _spread_problems(oracle["2s10s"], tables["spread"])
+    if problems:
+        return CheckResult("C2", False, tuple(problems))
+    return CheckResult("C2", True, ("All table values match the oracle",))
+
+
+def _level_problems(name: str, want: dict | None,
+                    row: dict | None) -> list[str]:
+    if want is None:
+        shown = [row[k] for k in ("latest", "change")
+                 if row and row[k] is not None]
+        return _shown_without_data(name, shown)
+    if row is None:
+        return [f"{name}: missing from Table 1"]
+    problems = []
+    if row["latest"] != want["latest"]:
+        problems.append(_mismatch(f"{name} latest", row["latest"],
+                                  want["latest"]))
+    if row["date"] != want["date"]:
+        problems.append(_mismatch(f"{name} date", row["date"], want["date"]))
+    if not _same_number(row["change"], want["change_bp"]):
+        problems.append(_mismatch(f"{name} change", row["change"],
+                                  want["change_bp"]))
+    return problems
+
+
+def _spread_problems(want: dict | None, spread: dict | None) -> list[str]:
+    figures = ("latest", "baseline", "change")
+    if want is None:
+        shown = [spread[k] for k in figures
+                 if spread and spread[k] is not None]
+        return _shown_without_data("2s10s", shown)
+    if spread is None:
+        return ["2s10s: Table 2 missing"]
+    problems = []
+    if not _same_number(spread["latest"], want["latest"]):
+        problems.append(_mismatch("2s10s latest", spread["latest"],
+                                  want["latest"]))
+    if spread["latest_date"] != want["date"]:
+        problems.append(_mismatch("2s10s date", spread["latest_date"],
+                                  want["date"]))
+    if not _same_number(spread["baseline"], want["baseline"]):
+        problems.append(_mismatch("2s10s baseline", spread["baseline"],
+                                  want["baseline"]))
+    if not _same_number(spread["change"], want["change_bp"]):
+        problems.append(_mismatch("2s10s change", spread["change"],
+                                  want["change_bp"]))
+    return problems
+
+
+def _shown_without_data(name: str, shown: list[str]) -> list[str]:
+    if not shown:
+        return []
+    return [f"{name}: no data in tool results, but the brief shows "
+            + ", ".join(shown)]
+
+
+def _same_number(text: str | None, value: Decimal | None) -> bool:
+    if text is None or value is None:
+        return text is None and value is None
+    return Decimal(text) == value
+
+
+def _mismatch(what: str, brief_value, want) -> str:
+    return f"{what}: brief {_show(brief_value)}, expected {_show(want)}"
+
+
+def _show(value) -> str:
+    """None as "none"; a Decimal without spare zeros (7.00 as 7)."""
+    if value is None:
+        return "none"
+    if isinstance(value, Decimal):
+        return f"{value.normalize():f}"
+    return value
+
+
+def check_baseline_dates(brief: str, transcript: dict) -> CheckResult:
+    """C3: each baseline date is the one rule B gives.
+
+    Series the oracle has no data for are skipped (C2 covers
+    them). A missing row or Table 2 that rule B expects fails.
+    """
+    try:
+        tables = parse_tables(brief)
+    except TableFormatError as error:
+        return CheckResult("C3", False, (f"Table format: {error}",))
+    oracle = expected(transcript)
+    pairs = [(name, oracle[name], tables["levels"].get(name),
+              f"{name}: missing from Table 1") for name in LEVEL_SERIES]
+    pairs.append(("2s10s", oracle["2s10s"], tables["spread"],
+                  "2s10s: Table 2 missing"))
+    problems = []
+    checked = 0
+    for name, want, row, missing in pairs:
+        if want is None:
+            continue
+        if row is None:
+            problems.append(missing)
+            continue
+        checked += 1
+        if row["baseline_date"] != want["baseline_date"]:
+            problems.append(_mismatch(f"{name} baseline date",
+                                      row["baseline_date"],
+                                      want["baseline_date"]))
+    if problems:
+        return CheckResult("C3", False, tuple(problems))
+    return CheckResult(
+        "C3", True, (f"Baseline dates match rule B for {checked} series",)
     )
