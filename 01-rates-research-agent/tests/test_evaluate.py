@@ -1,0 +1,256 @@
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import evaluate
+import treasury_tool
+from brief import MODEL
+from eval_scenarios import SCENARIOS, Scenario, always_fails, fails_once
+from evaluate import git_info, main, plan_text, run_batch, select
+from tests.test_brief import FakeClient, reply, text
+from treasury_tool import SourceDataError
+
+BY_NAME = {s.name: s for s in SCENARIOS}
+NOW = datetime(2026, 12, 24, 18, 0, 0, tzinfo=timezone.utc)
+CLEAN = {"commit": "abc1234", "dirty": False}
+
+
+def fixed_clock():
+    """Always the same time: the runner must still keep runs apart."""
+    return NOW
+
+
+def briefs(n):
+    """A client that ends its turn at once, n times."""
+    return FakeClient(*[reply(text(f"Brief {i}.")) for i in range(n)])
+
+
+class TempRoot(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def batch(self, selection, client, git=CLEAN):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            return run_batch(selection, client, self.root, fixed_clock,
+                             lambda: git)
+
+    def manifest(self, batch_dir):
+        return json.loads((batch_dir / "manifest.json").read_text())
+
+
+class TestSelect(unittest.TestCase):
+    def test_default_is_every_scenario_with_its_repeats(self):
+        selection = select(None, None)
+        self.assertEqual([s.name for s, _ in selection],
+                         [s.name for s in SCENARIOS])
+        self.assertEqual(sum(n for _, n in selection), 32)
+
+    def test_names_kept_in_scenario_order(self):
+        self.assertEqual(select("S3,S1", None),
+                         [(BY_NAME["S1"], 5), (BY_NAME["S3"], 3)])
+
+    def test_repeats_override(self):
+        self.assertEqual(select("S1,S4", 1),
+                         [(BY_NAME["S1"], 1), (BY_NAME["S4"], 1)])
+
+    def test_unknown_name(self):
+        with self.assertRaisesRegex(ValueError, "S11.*S1, S2"):
+            select("S1,S11", None)
+
+    def test_repeats_must_be_positive(self):
+        with self.assertRaisesRegex(ValueError, "at least 1"):
+            select("S1", 0)
+
+
+class TestPlanText(unittest.TestCase):
+    def test_plan(self):
+        self.assertEqual(
+            plan_text([(BY_NAME["S1"], 1), (BY_NAME["S4"], 3)]),
+            "S1: 1 run, week ending 2026-12-18\n"
+            "S4: 3 runs, week ending 2026-12-18\n"
+            "Total: 4 runs, about 16 API calls",
+        )
+
+
+class TestRunBatch(TempRoot):
+    def test_files_and_manifest(self):
+        batch_dir = self.batch([(BY_NAME["S1"], 2)], briefs(2))
+        self.assertEqual(batch_dir, self.root / "20261224T180000Z")
+        manifest = self.manifest(batch_dir)
+        self.assertEqual(manifest["batch_id"], "20261224T180000Z")
+        self.assertEqual(manifest["model"], MODEL)
+        self.assertEqual((manifest["commit"], manifest["dirty"]),
+                         ("abc1234", False))
+        self.assertEqual(manifest["started_at"], "2026-12-24T18:00:00+00:00")
+        self.assertIsNotNone(manifest["finished_at"])
+        self.assertEqual(manifest["runs"], [
+            {"scenario": "S1", "repeat": 1, "run_id": "20261224T180000Z",
+             "brief": "S1/2026-12-18_20261224T180000Z.md",
+             "transcript": "S1/2026-12-18_20261224T180000Z.transcript.json",
+             "exit_code": 0, "error": None, "api_calls": 1},
+            {"scenario": "S1", "repeat": 2, "run_id": "20261224T180001Z",
+             "brief": "S1/2026-12-18_20261224T180001Z.md",
+             "transcript": "S1/2026-12-18_20261224T180001Z.transcript.json",
+             "exit_code": 0, "error": None, "api_calls": 1},
+        ])
+        for run in manifest["runs"]:
+            self.assertTrue((batch_dir / run["brief"]).exists())
+            self.assertTrue((batch_dir / run["transcript"]).exists())
+
+    def test_week_passed_to_main(self):
+        batch_dir = self.batch([(BY_NAME["S3"], 1)], briefs(1))
+        run = self.manifest(batch_dir)["runs"][0]
+        self.assertEqual(run["brief"], "S3/2026-11-18_20261224T180000Z.md")
+
+    def test_dirty_tree_recorded(self):
+        batch_dir = self.batch([(BY_NAME["S1"], 1)], briefs(1),
+                               {"commit": "abc1234", "dirty": True})
+        self.assertTrue(self.manifest(batch_dir)["dirty"])
+
+    def test_agent_error_recorded(self):
+        client = FakeClient(reply(text("Cut off"), stop="max_tokens"))
+        run = self.manifest(self.batch([(BY_NAME["S1"], 1)], client))["runs"][0]
+        self.assertEqual((run["exit_code"], run["brief"], run["error"]),
+                         (1, None, None))
+        self.assertIsNotNone(run["transcript"])
+
+    def test_crash_recorded_and_batch_continues(self):
+        client = FakeClient(RuntimeError("boom"), reply(text("Brief.")))
+        runs = self.manifest(self.batch([(BY_NAME["S1"], 2)], client))["runs"]
+        self.assertEqual(
+            [(r["exit_code"], r["error"], r["brief"] is None) for r in runs],
+            [(None, "RuntimeError: boom", True), (0, None, False)],
+        )
+        # main saves the transcript in finally, even on a crash.
+        self.assertIsNotNone(runs[0]["transcript"])
+
+    def test_usage_error_recorded(self):
+        future = Scenario("SX", "2027-01-08", 1, "Future week.", None)
+        runs = self.manifest(self.batch([(future, 1)], briefs(1)))["runs"]
+        self.assertEqual(
+            (runs[0]["exit_code"], runs[0]["error"], runs[0]["api_calls"]),
+            (2, "SystemExit: 2", None),
+        )
+
+    def test_manifest_written_after_each_run(self):
+        # An interrupt (not caught) after run 1: run 1 is on disk.
+        client = FakeClient(reply(text("Brief.")), KeyboardInterrupt())
+        with self.assertRaises(KeyboardInterrupt):
+            self.batch([(BY_NAME["S1"], 2)], client)
+        batch_dir = self.root / "20261224T180000Z"
+        manifest = self.manifest(batch_dir)
+        self.assertEqual([r["repeat"] for r in manifest["runs"]], [1])
+        self.assertIsNone(manifest["finished_at"])
+
+
+class RecordingClient:
+    """Records which fetch is installed when the model is called."""
+
+    def __init__(self, n):
+        self.seen = []
+        self.inner = briefs(n)
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.seen.append(treasury_tool.fetch_treasury_xml)
+        return self.inner.create(**kwargs)
+
+
+class TestFetchPatching(TempRoot):
+    def test_fake_installed_during_run_and_removed_after(self):
+        real = treasury_tool.fetch_treasury_xml
+        client = RecordingClient(1)
+        self.batch([(BY_NAME["S4"], 1)], client)
+        installed, = client.seen
+        self.assertIsNot(installed, real)
+        with self.assertRaisesRegex(SourceDataError, "HTTP 503"):
+            installed("202612")
+        self.assertIs(treasury_tool.fetch_treasury_xml, real)
+
+    def test_no_fake_for_s1(self):
+        client = RecordingClient(1)
+        self.batch([(BY_NAME["S1"], 1)], client)
+        self.assertEqual(client.seen, [treasury_tool.fetch_treasury_xml])
+
+    def test_fresh_fake_each_run(self):
+        client = RecordingClient(2)
+        with patch.object(treasury_tool, "fetch_treasury_xml",
+                          lambda month: "<feed/>"):
+            self.batch([(BY_NAME["S7"], 2)], client)
+        for fake in client.seen:  # each starts with a failure
+            with self.assertRaises(SourceDataError):
+                fake("202612")
+
+    def test_fake_removed_after_a_crash(self):
+        real = treasury_tool.fetch_treasury_xml
+        self.batch([(BY_NAME["S4"], 1)], FakeClient(RuntimeError("boom")))
+        self.assertIs(treasury_tool.fetch_treasury_xml, real)
+
+
+class TestGitInfo(unittest.TestCase):
+    def test_commit_and_dirty(self):
+        outputs = iter([" M brief.py\n", "abc1234\n"])
+        with patch("evaluate.subprocess.run",
+                   side_effect=lambda *a, **k: SimpleNamespace(
+                       stdout=next(outputs))) as run:
+            self.assertEqual(git_info(), {"commit": "abc1234", "dirty": True})
+        # status must not take the index lock.
+        self.assertIn("--no-optional-locks", run.call_args_list[0].args[0])
+
+    def test_clean(self):
+        outputs = iter(["", "abc1234\n"])
+        with patch("evaluate.subprocess.run",
+                   side_effect=lambda *a, **k: SimpleNamespace(
+                       stdout=next(outputs))):
+            self.assertEqual(git_info(), {"commit": "abc1234", "dirty": False})
+
+
+class TestCli(TempRoot):
+    def cli(self, argv, answer, git=CLEAN, client=None):
+        made = []
+
+        def factory():
+            made.append(True)
+            return client or briefs(5)
+
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(argv, client_factory=factory,
+                        ask=lambda prompt: answer, out_root=self.root,
+                        clock=fixed_clock, git=lambda: git)
+        return code, out.getvalue(), err.getvalue(), made
+
+    def test_no_means_nothing_runs(self):
+        code, out, _, made = self.cli(["run", "--scenarios", "S1"], "n")
+        self.assertEqual(code, 1)
+        self.assertIn("Total: 5 runs, about 20 API calls", out)
+        self.assertIn("Cancelled", out)
+        self.assertEqual(made, [])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_yes_runs_the_batch(self):
+        code, out, _, made = self.cli(
+            ["run", "--scenarios", "S1", "--repeats", "1"], "y")
+        self.assertEqual(code, 0)
+        self.assertEqual(made, [True])
+        self.assertIn("20261224T180000Z", out)
+        self.assertTrue((self.root / "20261224T180000Z" /
+                         "manifest.json").exists())
+
+    def test_dirty_tree_warned_before_asking(self):
+        _, _, err, _ = self.cli(["run", "--scenarios", "S1"], "n",
+                                git={"commit": "abc1234", "dirty": True})
+        self.assertIn("uncommitted changes", err)
+
+    def test_unknown_scenario_is_usage_error(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.cli(["run", "--scenarios", "S11"], "y")
+        self.assertEqual(caught.exception.code, 2)
