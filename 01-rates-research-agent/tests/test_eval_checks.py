@@ -10,8 +10,10 @@ from eval_checks import (
     brief_figures,
     check_baseline_dates,
     check_figures_traced,
+    check_pinned,
     check_table_values,
     data_results,
+    UNAVAILABLE,
     TableFormatError,
     calc_calls,
     check_calculations,
@@ -1036,6 +1038,173 @@ class TestCheckCalculations(unittest.TestCase):
             check_calculations(brief, BANK_RATE_ONLY).details,
             ("bank_rate change: no difference_bp(4.0000, 4.0000) call giving 0",),
         )
+
+    def test_format_error_fails(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW * 2)
+        result = self.check(brief=brief)
+        self.assertFalse(result.passed)
+        self.assertRegex(result.details[0], "^Table format: .*twice")
+
+
+# S1's pins as eval_scenarios defines them; repeated here so
+# these tests do not depend on that module.
+S1_PINS = {
+    "levels": {
+        "bank_rate": level("4.0000", "2026-12-17", "0", "2026-12-10"),
+        "sonia": level("3.9867", "2026-12-16", "0.11", "2026-12-09"),
+        "2y": level("4.81", "2026-12-18", "7", "2026-12-11"),
+        "10y": level("4.98", "2026-12-18", "10", "2026-12-11"),
+    },
+    "spread": {
+        "latest": "17", "latest_date": "2026-12-18",
+        "baseline": "14", "baseline_date": "2026-12-11",
+        "change": "3",
+    },
+}
+
+US_UNAVAILABLE_PINS = {
+    "levels": {"bank_rate": {"change": "0"}, "2y": UNAVAILABLE,
+               "10y": UNAVAILABLE},
+    "spread": UNAVAILABLE,
+}
+
+
+def with_treasury_value(transcript: dict, tenor: str, on: str,
+                        value: str) -> dict:
+    """A copy of transcript with one Treasury observation changed,
+    as if the source had revised it."""
+    edited = copy.deepcopy(transcript)
+    names = {}
+    changed = 0
+    for message in edited["messages"]:
+        if isinstance(message["content"], str):
+            continue
+        for block in message["content"]:
+            if block["type"] == "tool_use":
+                names[block["id"]] = block["name"]
+            elif (block["type"] == "tool_result"
+                  and names[block["tool_use_id"]] == "get_treasury_par_curve"):
+                result = json.loads(block["content"])
+                for row in result["observations"]:
+                    if row["tenor"] == tenor and row["date"] == on:
+                        row["value"] = value
+                        changed += 1
+                block["content"] = json.dumps(result)
+    assert changed == 1
+    return edited
+
+
+class TestCheckPinned(unittest.TestCase):
+    def check(self, brief=None, transcript=None, pins=S1_PINS):
+        return check_pinned(
+            brief or read_brief(RUN_2),
+            transcript or read_transcript(RUN_2),
+            pins,
+        )
+
+    def test_both_runs_match_s1_pins(self):
+        for run in (RUN_1, RUN_2):
+            with self.subTest(run=run.name):
+                self.assertEqual(
+                    check_pinned(read_brief(run), read_transcript(run),
+                                 S1_PINS),
+                    CheckResult("C5", True, ("Pinned values match: 21",)),
+                )
+
+    def test_agent_error(self):
+        # The oracle agrees with the pin: the brief is wrong.
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| 8 |"))
+        self.assertEqual(self.check(brief=brief), CheckResult(
+            "C5", False, ("2y change: brief 8, pinned 7",),
+        ))
+
+    def test_source_revision(self):
+        # The transcript's data agrees with the brief, not the pin.
+        transcript = with_treasury_value(
+            read_transcript(RUN_2), "2y", "2026-12-18", "4.82")
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 4.81 |", "| 4.82 |"))
+        self.assertEqual(self.check(brief, transcript).details, (
+            "2y latest: brief 4.82, pinned 4.81 "
+            "(matches the transcript's data: possible source revision)",
+        ))
+
+    def test_change_compared_as_number(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| 7.0 |"))
+        self.assertTrue(self.check(brief=brief).passed)
+
+    def test_level_compared_as_exact_string(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 4.81 |", "| 4.810 |"))
+        self.assertEqual(self.check(brief=brief).details, (
+            "2y latest: brief 4.810, pinned 4.81",
+        ))
+
+    def test_blank_cell_does_not_match(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| n/a |"))
+        self.assertEqual(self.check(brief=brief).details, (
+            "2y change: brief none, pinned 7",
+        ))
+
+    def test_no_revision_note_when_oracle_has_no_value(self):
+        # No baseline in the data, so the oracle has no change.
+        transcript = run_with("2026-12-18", ("get_boe_series", boe(
+            ("sonia", "2026-12-15", "3.9850"),
+            ("sonia", "2026-12-16", "3.9867"))))
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW
+        pins = {"levels": {"sonia": {"change": "0.12"}}}
+        self.assertEqual(
+            check_pinned(brief, transcript, pins).details,
+            ("sonia change: brief 0.11, pinned 0.12",),
+        )
+
+    def test_only_pinned_fields_compared(self):
+        brief = run_2_with(RUN_2_2Y_ROW, RUN_2_2Y_ROW.replace(
+            "| 7 |", "| 8 |"))
+        pins = {"levels": {"bank_rate": {"change": "0"}}}
+        self.assertEqual(self.check(brief=brief, pins=pins), CheckResult(
+            "C5", True, ("Pinned values match: 1",),
+        ))
+
+    def test_pinned_row_missing(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, "")
+        self.assertEqual(self.check(brief=brief).details, (
+            "sonia: missing from Table 1",
+        ))
+
+    def test_unavailable_and_absent_passes(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW
+        self.assertEqual(
+            check_pinned(brief, BANK_RATE_ONLY, US_UNAVAILABLE_PINS),
+            CheckResult("C5", True, ("Pinned values match: 4",)),
+        )
+
+    def test_unavailable_with_figures_fails(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW + (
+            "| US Treasury 10y | Unavailable | n/a | 10 | n/a |\n"
+            "\n| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 (latest) | 17 |\n"
+        )
+        self.assertEqual(
+            check_pinned(brief, BANK_RATE_ONLY, US_UNAVAILABLE_PINS).details,
+            ("10y: pinned unavailable, but the brief shows 10",
+             "2s10s: pinned unavailable, but the brief shows 17"),
+        )
+
+    def test_spread_pinned_but_missing(self):
+        brief = run_2_with("| Date | Spread |", "| Day | Spread |")
+        self.assertEqual(self.check(brief=brief).details, (
+            "2s10s: Table 2 missing",
+        ))
+
+    def test_spread_mismatch(self):
+        brief = run_2_with("| Weekly change | 3 |", "| Weekly change | 2 |")
+        self.assertEqual(self.check(brief=brief).details, (
+            "2s10s change: brief 2, pinned 3",
+        ))
 
     def test_format_error_fails(self):
         brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW * 2)

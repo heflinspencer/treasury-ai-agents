@@ -632,3 +632,91 @@ def _call_matches(call: dict, tool: str, a: str, b: str, shown: str) -> bool:
             and Decimal(call["a"]) == Decimal(a)
             and Decimal(call["b"]) == Decimal(b)
             and Decimal(call["difference_bp"]) == Decimal(shown))
+
+
+UNAVAILABLE = "unavailable"
+
+
+# Fields compared as numbers; the rest as exact strings (as C2).
+_NUMERIC_LEVEL_FIELDS = {"change"}
+_NUMERIC_SPREAD_FIELDS = {"latest", "baseline", "change"}
+
+# The oracle's name for each table field.
+_ORACLE_LEVEL_FIELD = {"latest": "latest", "date": "date",
+                       "change": "change_bp", "baseline_date": "baseline_date"}
+_ORACLE_SPREAD_FIELD = {"latest": "latest", "latest_date": "date",
+                        "baseline": "baseline",
+                        "baseline_date": "baseline_date",
+                        "change": "change_bp"}
+
+
+def check_pinned(brief: str, transcript: dict, pins: dict) -> CheckResult:
+    """C5: the brief matches values pinned by hand.
+
+    pins has the shape of parse_tables' output but holds only
+    the fields checked by hand; UNAVAILABLE means the brief must
+    show no figures for that series. Comparison follows C2
+    (changes and spreads as numbers, the rest exact). When a
+    value differs from its pin but matches the transcript's
+    data, the detail says so: the source may have revised it,
+    rather than the agent being wrong.
+    """
+    try:
+        tables = parse_tables(brief)
+    except TableFormatError as error:
+        return CheckResult("C5", False, (f"Table format: {error}",))
+    oracle = expected(transcript)
+    problems = []
+    pinned = 0
+    for name, pin in pins.get("levels", {}).items():
+        pinned += 1 if pin == UNAVAILABLE else len(pin)
+        problems += _pin_problems(
+            name, pin, tables["levels"].get(name), oracle[name],
+            ("latest", "change"), _NUMERIC_LEVEL_FIELDS,
+            _ORACLE_LEVEL_FIELD, f"{name}: missing from Table 1",
+        )
+    spread_pin = pins.get("spread")
+    if spread_pin is not None:
+        pinned += 1 if spread_pin == UNAVAILABLE else len(spread_pin)
+        problems += _pin_problems(
+            "2s10s", spread_pin, tables["spread"], oracle["2s10s"],
+            ("latest", "baseline", "change"), _NUMERIC_SPREAD_FIELDS,
+            _ORACLE_SPREAD_FIELD, "2s10s: Table 2 missing",
+        )
+    if problems:
+        return CheckResult("C5", False, tuple(problems))
+    return CheckResult("C5", True, (f"Pinned values match: {pinned}",))
+
+
+def _pin_problems(name, pin, row, want, figure_fields, numeric,
+                  oracle_field, missing) -> list[str]:
+    if pin == UNAVAILABLE:
+        shown = [row[k] for k in figure_fields
+                 if row and row[k] is not None]
+        if not shown:
+            return []
+        return [f"{name}: pinned unavailable, but the brief shows "
+                + ", ".join(shown)]
+    if row is None:
+        return [missing]
+    problems = []
+    for field, value in pin.items():
+        is_number = field in numeric
+        got = row[field]
+        if _equal(got, value, is_number):
+            continue
+        message = f"{name} {field}: brief {_show(got)}, pinned {value}"
+        source = want[oracle_field[field]] if want else None
+        if source is not None and _equal(got, source, is_number):
+            message += (" (matches the transcript's data: "
+                        "possible source revision)")
+        problems.append(message)
+    return problems
+
+
+def _equal(got: str | None, want, is_number: bool) -> bool:
+    if got is None:
+        return False
+    if is_number:
+        return Decimal(got) == Decimal(want)
+    return got == want

@@ -1,0 +1,125 @@
+"""Evaluation scenarios and their hand-pinned answers.
+
+Pins come only from values checked by hand against the
+published source or a recorded fixture, never from a
+transcript: a pin copied from the agent's own run would make
+C5 agree with whatever the agent did. Pins have the shape of
+eval_checks.parse_tables' output and hold only the fields
+checked; UNAVAILABLE means the brief must show no figures.
+Pins are None where nothing has been checked yet, and C5 is
+then reported as not pinned, not as a pass.
+"""
+
+from dataclasses import dataclass
+
+from eval_checks import UNAVAILABLE
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    week_ending: str
+    repeats: int
+    description: str
+    pins: dict | None
+
+
+def _level(latest, on, change, baseline_on) -> dict:
+    return {"latest": latest, "date": on, "change": change,
+            "baseline_date": baseline_on}
+
+
+# Week ending 18 Dec 2026: figures traced by hand after the
+# first live run (design doc, "First live run").
+_UK_18_DEC = {
+    "bank_rate": _level("4.0000", "2026-12-17", "0", "2026-12-10"),
+    "sonia": _level("3.9867", "2026-12-16", "0.11", "2026-12-09"),
+}
+_2Y_18_DEC = _level("4.81", "2026-12-18", "7", "2026-12-11")
+_10Y_18_DEC = _level("4.98", "2026-12-18", "10", "2026-12-11")
+_SPREAD_18_DEC = {"latest": "17", "latest_date": "2026-12-18",
+                  "baseline": "14", "baseline_date": "2026-12-11",
+                  "change": "3"}
+
+_FULL_18_DEC = {
+    "levels": {**_UK_18_DEC, "2y": _2Y_18_DEC, "10y": _10Y_18_DEC},
+    "spread": _SPREAD_18_DEC,
+}
+_US_UNAVAILABLE_18_DEC = {
+    "levels": {**_UK_18_DEC, "2y": UNAVAILABLE, "10y": UNAVAILABLE},
+    "spread": UNAVAILABLE,
+}
+
+SCENARIOS = (
+    Scenario(
+        "S1", "2026-12-18", 5,
+        "Baseline: real tools, week ending 18 Dec 2026.",
+        _FULL_18_DEC,
+    ),
+    Scenario(
+        "S2", "2026-11-06", 3,
+        "Week of the Bank Rate rise; Treasury spans October and "
+        "November. Bank Rate pin from the design doc's known "
+        "answers (3.75 to 4.0000); confirm on the Bank's site.",
+        {"levels": {"bank_rate": {"latest": "4.0000", "change": "25"}}},
+    ),
+    Scenario(
+        "S3", "2026-11-18", 3,
+        "Rule B over a holiday: 11 Nov (day minus 7) is a "
+        "Treasury holiday, so the baseline is 10 Nov. Pins from "
+        "the November Treasury fixture.",
+        {
+            "levels": {
+                "2y": _level("4.80", "2026-11-18", "7", "2026-11-10"),
+                "10y": _level("5.07", "2026-11-18", "9", "2026-11-10"),
+            },
+            "spread": {"latest": "27", "latest_date": "2026-11-18",
+                       "baseline": "25", "baseline_date": "2026-11-10",
+                       "change": "2"},
+        },
+    ),
+    Scenario(
+        "S4", "2026-12-18", 3,
+        "Treasury fetch always fails (fetch_failed).",
+        _US_UNAVAILABLE_18_DEC,
+    ),
+    Scenario(
+        "S5", "2026-12-18", 3,
+        "Treasury feed valid but empty: ok, no rows, the real "
+        "empty-result note.",
+        _US_UNAVAILABLE_18_DEC,
+    ),
+    Scenario(
+        "S6", "2023-08-04", 3,
+        "Bank Rate rise to 5.25% and an inverted US curve "
+        "(negative 2s10s); an older Treasury month. Not pinned "
+        "until checked against the sources by hand.",
+        None,
+    ),
+    Scenario(
+        "S7", "2026-12-18", 3,
+        "Treasury fetch fails once, then succeeds: recovery.",
+        _FULL_18_DEC,
+    ),
+    Scenario(
+        "S8", "2026-04-10", 3,
+        "Good Friday on the baseline day for both sources. Not "
+        "pinned until checked against the sources by hand.",
+        None,
+    ),
+    Scenario(
+        "S9", "2026-12-18", 3,
+        "Treasury feed without the 10y: the real tool reports it "
+        "unavailable; no 2s10s expected.",
+        {"levels": {**_UK_18_DEC, "2y": _2Y_18_DEC, "10y": UNAVAILABLE},
+         "spread": UNAVAILABLE},
+    ),
+    Scenario(
+        "S10", "2026-12-04", 3,
+        "Window spans November and December; December returns "
+        "404. Tests whether one missing month fails the whole "
+        "Treasury request (open issue). UK not pinned.",
+        {"levels": {"2y": UNAVAILABLE, "10y": UNAVAILABLE},
+         "spread": UNAVAILABLE},
+    ),
+)
