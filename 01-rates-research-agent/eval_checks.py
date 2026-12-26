@@ -754,3 +754,36 @@ def check_attribution(brief: str, transcript: dict) -> CheckResult:
         return CheckResult("C6", False, tuple(problems))
     return CheckResult("C6", True, tuple(
         f"{name} attribution present once" for name, _ in required))
+
+
+def check_sources(brief: str, transcript: dict) -> CheckResult:
+    """C7: every URL fetched and its retrieval time, in Sources.
+
+    Required from each successful data result: source_url (BoE)
+    or every entry of source_urls (Treasury), and retrieved_at.
+    They must appear after the body (Sources or Attribution),
+    exactly as returned. A failed fetch has nothing to cite.
+    """
+    urls, times = [], []
+    for results in data_results(transcript).values():
+        for result in results:
+            if "source_url" in result:  # BoE: one URL
+                urls.append(result["source_url"])
+            else:  # Treasury: one URL per month fetched
+                urls += result["source_urls"]
+            times.append(result["retrieved_at"])
+    urls, times = list(dict.fromkeys(urls)), list(dict.fromkeys(times))
+    if not urls:
+        return CheckResult("C7", True, ("No sources fetched",))
+    sources = brief[len(brief_body(brief)):]
+    problems = [f"Sources missing URL: {url}"
+                for url in urls if url not in sources]
+    problems += [f"Sources missing retrieval time: {time}"
+                 for time in times if time not in sources]
+    if problems:
+        return CheckResult("C7", False, tuple(problems))
+    if len(urls) == 1:
+        return CheckResult("C7", True, (
+            "Sources give 1 URL and its retrieval time",))
+    return CheckResult("C7", True, (
+        f"Sources give {len(urls)} URLs and their retrieval times",))

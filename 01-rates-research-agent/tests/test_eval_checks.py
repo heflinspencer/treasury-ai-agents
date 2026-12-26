@@ -10,6 +10,7 @@ from eval_checks import (
     brief_body,
     brief_figures,
     check_attribution,
+    check_sources,
     check_baseline_dates,
     check_figures_traced,
     check_pinned,
@@ -1279,3 +1280,86 @@ class TestCheckAttribution(unittest.TestCase):
         transcript = run_with("2026-12-18", ("get_boe_series", {
             "ok": True, "observations": [], "notes": [SONIA_NOTE]}))
         self.assertFalse(check_attribution("Nothing.", transcript).passed)
+
+
+BOE_URL = ("https://www.bankofengland.co.uk/boeapps/database/"
+           "_iadb-fromshowcolumns.asp?CodeVer=new&xml.x=yes"
+           "&Datefrom=04/Dec/2026&Dateto=18/Dec/2026"
+           "&SeriesCodes=IUDBEDR,IUDSOIA")
+TREASURY_URL = ("https://home.treasury.gov/resource-center/"
+                "data-chart-center/interest-rates/pages/xml"
+                "?data=daily_treasury_yield_curve"
+                "&field_tdr_date_value_month=202612")
+RUN_2_TIME = "2026-12-20T17:38:13+00:00"
+
+
+def sourced(*name_results):
+    return run_with("2026-12-18", *name_results)
+
+
+class TestCheckSources(unittest.TestCase):
+    def test_recorded_runs_pass(self):
+        for run in (RUN_1, RUN_2, RUN_3):
+            with self.subTest(run=run.name):
+                self.assertEqual(
+                    check_sources(read_brief(run), read_transcript(run)),
+                    CheckResult("C7", True, (
+                        "Sources give 2 URLs and their retrieval times",
+                    )),
+                )
+
+    def test_url_missing(self):
+        brief = read_brief(RUN_2).replace(TREASURY_URL, "(link)")
+        self.assertEqual(
+            check_sources(brief, read_transcript(RUN_2)),
+            CheckResult("C7", False, (
+                f"Sources missing URL: {TREASURY_URL}",
+            )),
+        )
+
+    def test_url_only_in_the_body_does_not_count(self):
+        brief = read_brief(RUN_2).replace(TREASURY_URL, "(link)")
+        brief = brief.replace("**Commentary:**",
+                              f"See {TREASURY_URL}.\n\n**Commentary:**")
+        self.assertFalse(
+            check_sources(brief, read_transcript(RUN_2)).passed)
+
+    def test_retrieval_time_missing(self):
+        brief = read_brief(RUN_2).replace(RUN_2_TIME, "today")
+        self.assertEqual(
+            check_sources(brief, read_transcript(RUN_2)).details,
+            (f"Sources missing retrieval time: {RUN_2_TIME}",),
+        )
+
+    def test_no_sources_section(self):
+        brief = brief_body(read_brief(RUN_2))
+        self.assertEqual(
+            len(check_sources(brief, read_transcript(RUN_2)).details), 3)
+
+    def test_failed_fetch_not_required(self):
+        transcript = sourced(
+            ("get_boe_series", {"ok": True, "source_url": BOE_URL,
+                                "retrieved_at": "T1", "observations": []}),
+            ("get_treasury_par_curve", {"ok": False,
+                                        "error_type": "fetch_failed",
+                                        "message": "x"}),
+        )
+        brief = f"Body.\n\n**Sources**\n- {BOE_URL} retrieved T1\n"
+        self.assertEqual(check_sources(brief, transcript), CheckResult(
+            "C7", True, ("Sources give 1 URL and its retrieval time",)))
+
+    def test_every_treasury_month_required(self):
+        nov = TREASURY_URL.replace("202612", "202611")
+        transcript = sourced(("get_treasury_par_curve", {
+            "ok": True, "source_urls": [nov, TREASURY_URL],
+            "retrieved_at": "T1", "observations": []}))
+        # Cites the first month only: the second is still required.
+        brief = f"Body.\n\n**Sources**\n- {nov} at T1\n"
+        self.assertEqual(check_sources(brief, transcript).details,
+                         (f"Sources missing URL: {TREASURY_URL}",))
+
+    def test_nothing_fetched(self):
+        self.assertEqual(
+            check_sources("Body.", sourced()),
+            CheckResult("C7", True, ("No sources fetched",)),
+        )

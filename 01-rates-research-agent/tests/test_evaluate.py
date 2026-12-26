@@ -326,7 +326,7 @@ class TestGradeRun(TempRoot):
         batch_dir = make_batch(self.root, "B", [run])
         results = grade_run(batch_dir, run, BY_NAME["S1"])
         self.assertEqual([r.case for r in results],
-                         ["C1", "C2", "C3", "C4", "C5", "C6"])
+                         ["C1", "C2", "C3", "C4", "C5", "C6", "C7"])
         self.assertTrue(all(r.passed for r in results), results)
 
     def test_no_c5_without_pins(self):
@@ -334,14 +334,14 @@ class TestGradeRun(TempRoot):
         batch_dir = make_batch(self.root, "B", [run])
         self.assertEqual([r.case for r in grade_run(batch_dir, run,
                                                     BY_NAME["S6"])],
-                         ["C1", "C2", "C3", "C4", "C6"])
+                         ["C1", "C2", "C3", "C4", "C6", "C7"])
 
     def test_crash_fails_every_case_with_the_error(self):
         run = record("S1", 1, exit_code=None, error="RuntimeError: boom")
         self.assertEqual(
             grade_run(self.root, run, BY_NAME["S1"]),
             [CheckResult(case, False, ("RuntimeError: boom",))
-             for case in ("C1", "C2", "C3", "C4", "C5", "C6")],
+             for case in ("C1", "C2", "C3", "C4", "C5", "C6", "C7")],
         )
 
     def test_no_brief_gives_the_exit_code(self):
@@ -349,7 +349,7 @@ class TestGradeRun(TempRoot):
         self.assertEqual(
             grade_run(self.root, run, BY_NAME["S6"]),
             [CheckResult(case, False, ("no brief: exit 1",))
-             for case in ("C1", "C2", "C3", "C4", "C6")],
+             for case in ("C1", "C2", "C3", "C4", "C6", "C7")],
         )
 
 
@@ -362,9 +362,10 @@ class TestGradeBatch(TempRoot):
         self.assertEqual(results["scenarios"], {
             "S1": {"runs": 2, "pinned": True, "all_cases": 1,
                    "cases": {"C1": 2, "C2": 2, "C3": 2, "C4": 2, "C5": 1,
-                             "C6": 2}},
+                             "C6": 2, "C7": 2}},
             "S6": {"runs": 1, "pinned": False, "all_cases": 0,
-                   "cases": {"C1": 0, "C2": 0, "C3": 0, "C4": 0, "C6": 0}},
+                   "cases": {"C1": 0, "C2": 0, "C3": 0, "C4": 0, "C6": 0,
+                             "C7": 0}},
         })
         failures = [(f["scenario"], f["run_id"], f["case"])
                     for f in results["failures"]]
@@ -376,6 +377,7 @@ class TestGradeBatch(TempRoot):
             ("S6", "20261221T000000Z", "C3"),
             ("S6", "20261221T000000Z", "C4"),
             ("S6", "20261221T000000Z", "C6"),
+            ("S6", "20261221T000000Z", "C7"),
         ])
         # Run 2 is from 20 Dec: its UK values predate the re-pin.
         self.assertIn("the source data has changed",
@@ -409,6 +411,7 @@ class TestResultsMarkdown(TempRoot):
             "| C4 Figures from calculator calls | 1/1 |\n"
             "| C5 Hand-pinned values | 1/1 |\n"
             "| C6 Licence attribution once | 1/1 |\n"
+            "| C7 Sources: URLs and retrieval times | 1/1 |\n"
             "| All cases | 1/1 |\n"
             "\n"
             "Each cell: runs passing / runs made. All cases: runs that "

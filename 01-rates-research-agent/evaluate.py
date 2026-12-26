@@ -28,6 +28,7 @@ from eval_checks import (
     check_calculations,
     check_figures_traced,
     check_pinned,
+    check_sources,
     check_table_values,
 )
 from eval_scenarios import SCENARIOS
@@ -178,6 +179,7 @@ CASE_NAMES = {
     "C4": "Figures from calculator calls",
     "C5": "Hand-pinned values",
     "C6": "Licence attribution once",
+    "C7": "Sources: URLs and retrieval times",
 }
 
 # Scenarios where a person must read whether the brief says the
@@ -222,6 +224,7 @@ def grade_run(batch_dir: Path, record: dict, scenario) -> list:
     if scenario.pins:
         results.append(check_pinned(brief_text, transcript, scenario.pins))
     results.append(check_attribution(brief_text, transcript))
+    results.append(check_sources(brief_text, transcript))
     return results
 
 
