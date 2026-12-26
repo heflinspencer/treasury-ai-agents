@@ -1,9 +1,15 @@
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import treasury_tool
-from eval_checks import LEVEL_SERIES, UNAVAILABLE, parse_tables
+from eval_checks import (
+    LEVEL_SERIES,
+    UNAVAILABLE,
+    CheckResult,
+    check_pinned,
+)
 from eval_scenarios import (
     SCENARIOS,
     always_fails,
@@ -62,10 +68,37 @@ class TestScenarios(unittest.TestCase):
         self.assertIsNone(by_name()["S6"].pins)
         self.assertIsNone(by_name()["S8"].pins)
 
-    def test_s1_pins_are_the_hand_checked_brief(self):
-        brief = (RUNS / "2026-12-18_20261220T172506Z.md").read_text(
+    def test_s1_pins_are_the_hand_checked_values(self):
+        # UK: read on the Bank of England IADB page by Spencer on
+        # 26 Dec 2026 (Bank Rate "4" on 11 and 18 Dec, padded by
+        # the tool to 4.0000; SONIA 3.9863 on both). US: traced
+        # by hand after the first live run (20 Dec).
+        self.assertEqual(by_name()["S1"].pins, {
+            "levels": {
+                "bank_rate": {"latest": "4.0000", "date": "2026-12-18",
+                              "change": "0", "baseline_date": "2026-12-11"},
+                "sonia": {"latest": "3.9863", "date": "2026-12-18",
+                          "change": "0", "baseline_date": "2026-12-11"},
+                "2y": {"latest": "4.81", "date": "2026-12-18",
+                       "change": "7", "baseline_date": "2026-12-11"},
+                "10y": {"latest": "4.98", "date": "2026-12-18",
+                        "change": "10", "baseline_date": "2026-12-11"},
+            },
+            "spread": {"latest": "17", "latest_date": "2026-12-18",
+                       "baseline": "14", "baseline_date": "2026-12-11",
+                       "change": "3"},
+        })
+
+    def test_s1_pins_pass_for_the_first_batch_run(self):
+        brief = (RUNS / "2026-12-18_20261225T002134Z.md").read_text(
             encoding="utf-8")
-        self.assertEqual(by_name()["S1"].pins, parse_tables(brief))
+        transcript = json.loads(
+            (RUNS / "2026-12-18_20261225T002134Z.transcript.json")
+            .read_text(encoding="utf-8"))
+        self.assertEqual(
+            check_pinned(brief, transcript, by_name()["S1"].pins),
+            CheckResult("C5", True, ("Pinned values match: 21",)),
+        )
 
     def test_s3_pins_from_the_november_fixture(self):
         pins = by_name()["S3"].pins

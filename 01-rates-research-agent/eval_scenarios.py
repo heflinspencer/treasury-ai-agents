@@ -119,11 +119,16 @@ def _level(latest, on, change, baseline_on) -> dict:
             "baseline_date": baseline_on}
 
 
-# Week ending 18 Dec 2026: figures traced by hand after the
-# first live run (design doc, "First live run").
+# Week ending 18 Dec 2026. UK: read on the Bank of England
+# IADB page by Spencer on 26 Dec 2026, after the publication
+# lag had caught up (Bank Rate "4", padded by the tool to
+# 4.0000, and SONIA 3.9863, on both 11 and 18 Dec). The 20 Dec
+# pins (Bank Rate to 17 Dec, SONIA to 16 Dec) recorded the lag
+# and stopped matching once later data was published. US:
+# traced by hand after the first live run (20 Dec).
 _UK_18_DEC = {
-    "bank_rate": _level("4.0000", "2026-12-17", "0", "2026-12-10"),
-    "sonia": _level("3.9867", "2026-12-16", "0.11", "2026-12-09"),
+    "bank_rate": _level("4.0000", "2026-12-18", "0", "2026-12-11"),
+    "sonia": _level("3.9863", "2026-12-18", "0", "2026-12-11"),
 }
 _2Y_18_DEC = _level("4.81", "2026-12-18", "7", "2026-12-11")
 _10Y_18_DEC = _level("4.98", "2026-12-18", "10", "2026-12-11")

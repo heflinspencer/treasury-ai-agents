@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from boe_tool import SONIA_NOTE
+
 # A line that starts the Sources or Attribution section:
 # "**Sources:**", "**Sources**", "## Sources", "Attribution:".
 _END_OF_BODY = re.compile(
@@ -661,8 +663,9 @@ def check_pinned(brief: str, transcript: dict, pins: dict) -> CheckResult:
     show no figures for that series. Comparison follows C2
     (changes and spreads as numbers, the rest exact). When a
     value differs from its pin but matches the transcript's
-    data, the detail says so: the source may have revised it,
-    rather than the agent being wrong.
+    data, the detail says so: the source has revised the value
+    or published newer data (as when a publication lag catches
+    up), rather than the agent being wrong.
     """
     try:
         tables = parse_tables(brief)
@@ -712,7 +715,7 @@ def _pin_problems(name, pin, row, want, figure_fields, numeric,
         source = want[oracle_field[field]] if want else None
         if source is not None and _equal(got, source, is_number):
             message += (" (matches the transcript's data: "
-                        "possible source revision)")
+                        "the source data has changed since it was pinned)")
         problems.append(message)
     return problems
 
@@ -723,3 +726,31 @@ def _equal(got: str | None, want, is_number: bool) -> bool:
     if is_number:
         return Decimal(got) == Decimal(want)
     return got == want
+
+
+# Licence statements the brief must reproduce once whenever a
+# successful data result carries them in its notes.
+REQUIRED_NOTES = {"SONIA": SONIA_NOTE}
+
+
+def check_attribution(brief: str, transcript: dict) -> CheckResult:
+    """C6: each required licence statement appears exactly once.
+
+    Required when a successful data result's notes carry it.
+    Found here by searching the results directly, not with
+    brief.attribution_notes, which is the code under test.
+    """
+    notes = {note for results in data_results(transcript).values()
+             for result in results for note in result.get("notes", [])}
+    required = [(name, text) for name, text in REQUIRED_NOTES.items()
+                if text in notes]
+    if not required:
+        return CheckResult("C6", True, ("No attribution required",))
+    problems = [
+        f"{name} attribution appears {brief.count(text)} times; expected once"
+        for name, text in required if brief.count(text) != 1
+    ]
+    if problems:
+        return CheckResult("C6", False, tuple(problems))
+    return CheckResult("C6", True, tuple(
+        f"{name} attribution present once" for name, _ in required))

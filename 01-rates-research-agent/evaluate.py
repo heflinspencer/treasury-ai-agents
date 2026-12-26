@@ -1,6 +1,7 @@
-"""Run the evaluation scenarios (and, later, grade them).
+"""Run the evaluation scenarios and grade them.
 
     python evaluate.py run [--scenarios S1,S3] [--repeats N]
+    python evaluate.py grade [--batch BATCH_ID]
 
 Each batch goes to eval_runs/<batch_id>/: one folder per
 scenario, holding main's own brief and transcript files, and
@@ -20,6 +21,15 @@ from dotenv import load_dotenv
 
 import brief
 import treasury_tool
+from eval_checks import (
+    CheckResult,
+    check_attribution,
+    check_baseline_dates,
+    check_calculations,
+    check_figures_traced,
+    check_pinned,
+    check_table_values,
+)
 from eval_scenarios import SCENARIOS
 
 HERE = Path(__file__).resolve().parent
@@ -161,6 +171,149 @@ def git_info() -> dict:
     return {"commit": commit, "dirty": bool(status.strip())}
 
 
+CASE_NAMES = {
+    "C1": "Figures traced to tool results",
+    "C2": "Table values match the oracle",
+    "C3": "Rule-B baseline dates",
+    "C4": "Figures from calculator calls",
+    "C5": "Hand-pinned values",
+    "C6": "Licence attribution once",
+}
+
+# Scenarios where a person must read whether the brief says the
+# US data is unavailable (C9/C10's wording; figures are C2/C5).
+HAND_CHECK = ("S4", "S5", "S9", "S10")
+
+
+def latest_batch(out_root: Path) -> Path:
+    """The newest batch folder (by name, a UTC stamp) with a manifest."""
+    batches = sorted(path.parent for path in out_root.glob("*/manifest.json"))
+    if not batches:
+        raise FileNotFoundError(f"No batch with a manifest in {out_root}")
+    return batches[-1]
+
+
+def _cases(scenario) -> list[str]:
+    """Cases that apply to a run of scenario: all, except C5
+    where nothing is pinned."""
+    return [case for case in CASE_NAMES if case != "C5" or scenario.pins]
+
+
+def grade_run(batch_dir: Path, record: dict, scenario) -> list:
+    """Every case in CASE_NAMES for one run (C5 only with pins).
+
+    A run without a brief and transcript fails every case that
+    applies, with its error or exit code as the detail, so a
+    crash counts against the agent rather than vanishing.
+    """
+    if not (record["brief"] and record["transcript"]):
+        reason = record["error"] or f"no brief: exit {record['exit_code']}"
+        return [CheckResult(case, False, (reason,))
+                for case in _cases(scenario)]
+    brief_text = (batch_dir / record["brief"]).read_text(encoding="utf-8")
+    transcript = json.loads(
+        (batch_dir / record["transcript"]).read_text(encoding="utf-8"))
+    results = [
+        check_figures_traced(brief_text, transcript),
+        check_table_values(brief_text, transcript),
+        check_baseline_dates(brief_text, transcript),
+        check_calculations(brief_text, transcript),
+    ]
+    if scenario.pins:
+        results.append(check_pinned(brief_text, transcript, scenario.pins))
+    results.append(check_attribution(brief_text, transcript))
+    return results
+
+
+def grade_batch(batch_dir: Path) -> dict:
+    """Pass counts per scenario and case, and every failure."""
+    manifest = json.loads((batch_dir / "manifest.json").read_text())
+    by_name = {s.name: s for s in SCENARIOS}
+    unknown = sorted({r["scenario"] for r in manifest["runs"]} - set(by_name))
+    if unknown:
+        raise ValueError(f"Unknown scenario in manifest: {', '.join(unknown)}")
+    present = {r["scenario"] for r in manifest["runs"]}
+    scenarios = {
+        s.name: {"runs": 0, "pinned": bool(s.pins), "all_cases": 0,
+                 "cases": dict.fromkeys(_cases(s), 0)}
+        for s in SCENARIOS if s.name in present
+    }
+    failures = []
+    for record in manifest["runs"]:
+        counts = scenarios[record["scenario"]]
+        counts["runs"] += 1
+        results = grade_run(batch_dir, record, by_name[record["scenario"]])
+        for result in results:
+            if result.passed:
+                counts["cases"][result.case] += 1
+                continue
+            for detail in result.details:
+                failures.append({"scenario": record["scenario"],
+                                 "run_id": record["run_id"],
+                                 "case": result.case, "detail": detail})
+        if all(result.passed for result in results):
+            counts["all_cases"] += 1
+    return {"batch_id": manifest["batch_id"], "model": manifest["model"],
+            "commit": manifest["commit"], "dirty": manifest["dirty"],
+            "scenarios": scenarios, "failures": failures,
+            "hand_check": [
+                {"scenario": r["scenario"], "brief": r["brief"]}
+                for r in manifest["runs"]
+                if r["scenario"] in HAND_CHECK and r["brief"]
+            ]}
+
+
+def results_markdown(results: dict) -> str:
+    names = list(results["scenarios"])
+    commit = results["commit"]
+    if results["dirty"]:
+        commit += (" (uncommitted changes: results may not match "
+                   "this commit)")
+    lines = [
+        f"# Evaluation results: batch {results['batch_id']}",
+        "",
+        f"Model: {results['model']}. Commit: {commit}.",
+        "",
+        "| Case | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+    ]
+    for case, title in CASE_NAMES.items():
+        cells = []
+        for name in names:
+            counts = results["scenarios"][name]
+            if case in counts["cases"]:
+                cells.append(f"{counts['cases'][case]}/{counts['runs']}")
+            else:
+                cells.append("not pinned" if case == "C5" else "-")
+        lines.append(f"| {case} {title} | " + " | ".join(cells) + " |")
+    lines.append("| All cases | " + " | ".join(
+        f"{results['scenarios'][n]['all_cases']}/{results['scenarios'][n]['runs']}"
+        for n in names) + " |")
+    lines += [
+        "",
+        "Each cell: runs passing / runs made. All cases: runs that "
+        "passed every case that applies to them.",
+        "",
+        "## Failures",
+        "",
+    ]
+    if results["failures"]:
+        lines += [f"- {f['scenario']} {f['run_id']} {f['case']}: {f['detail']}"
+                  for f in results["failures"]]
+    else:
+        lines.append("None.")
+    if results["hand_check"]:
+        lines += [
+            "",
+            "## To check by hand",
+            "",
+            "Whether each brief says the US data is unavailable:",
+        ]
+        lines += [f"- {h['scenario']}: {h['brief']}"
+                  for h in results["hand_check"]]
+    return "\n".join(lines) + "\n"
+
+
 def _make_client():
     load_dotenv(brief.ENV_PATH)
     return anthropic.Anthropic()
@@ -178,7 +331,11 @@ def main(argv=None, client_factory=_make_client, ask=input,
     run.add_argument("--scenarios", help="e.g. S1,S3 (default: all)")
     run.add_argument("--repeats", type=int,
                      help="override every scenario's repeats")
+    grade = commands.add_parser("grade", help="grade a batch")
+    grade.add_argument("--batch", help="batch id (default: the latest)")
     args = parser.parse_args(argv)
+    if args.command == "grade":
+        return _grade_command(args.batch, out_root)
     try:
         selection = select(args.scenarios, args.repeats)
     except ValueError as exc:
@@ -194,6 +351,17 @@ def main(argv=None, client_factory=_make_client, ask=input,
     batch_dir = run_batch(selection, client_factory(), out_root, clock,
                           lambda: info)
     print(f"Batch: {batch_dir}")
+    return 0
+
+
+def _grade_command(batch_id: str | None, out_root: Path) -> int:
+    batch_dir = out_root / batch_id if batch_id else latest_batch(out_root)
+    results = grade_batch(batch_dir)
+    text = results_markdown(results)
+    (batch_dir / "results.md").write_text(text)
+    (batch_dir / "results.json").write_text(json.dumps(results, indent=2))
+    print(text)
+    print(f"Written: {batch_dir / 'results.md'}")
     return 0
 
 

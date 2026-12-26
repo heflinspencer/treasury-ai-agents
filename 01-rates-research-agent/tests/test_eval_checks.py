@@ -4,10 +4,12 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
+from boe_tool import SONIA_NOTE
 from eval_checks import (
     CheckResult,
     brief_body,
     brief_figures,
+    check_attribution,
     check_baseline_dates,
     check_figures_traced,
     check_pinned,
@@ -1070,8 +1072,10 @@ class TestCheckCalculations(unittest.TestCase):
         self.assertRegex(result.details[0], "^Table format: .*twice")
 
 
-# S1's pins as eval_scenarios defines them; repeated here so
-# these tests do not depend on that module.
+# S1's pins as they stood on 20 Dec, while the BoE lag still
+# showed (Bank Rate to 17 Dec, SONIA to 16 Dec): they match
+# runs 1 and 2. Kept here so these tests of check_pinned do
+# not depend on eval_scenarios.
 S1_PINS = {
     "levels": {
         "bank_rate": level("4.0000", "2026-12-17", "0", "2026-12-10"),
@@ -1143,7 +1147,7 @@ class TestCheckPinned(unittest.TestCase):
             "C5", False, ("2y change: brief 8, pinned 7",),
         ))
 
-    def test_source_revision(self):
+    def test_source_data_changed(self):
         # The transcript's data agrees with the brief, not the pin.
         transcript = with_treasury_value(
             read_transcript(RUN_2), "2y", "2026-12-18", "4.82")
@@ -1151,7 +1155,8 @@ class TestCheckPinned(unittest.TestCase):
             "| 4.81 |", "| 4.82 |"))
         self.assertEqual(self.check(brief, transcript).details, (
             "2y latest: brief 4.82, pinned 4.81 "
-            "(matches the transcript's data: possible source revision)",
+            "(matches the transcript's data: the source data has changed "
+            "since it was pinned)",
         ))
 
     def test_change_compared_as_number(self):
@@ -1235,3 +1240,42 @@ class TestCheckPinned(unittest.TestCase):
         result = self.check(brief=brief)
         self.assertFalse(result.passed)
         self.assertRegex(result.details[0], "^Table format: .*twice")
+
+
+class TestCheckAttribution(unittest.TestCase):
+    def test_run_1_has_none(self):
+        # Run 1 predates main appending the note (1e4f9c5).
+        self.assertEqual(
+            check_attribution(read_brief(RUN_1), read_transcript(RUN_1)),
+            CheckResult("C6", False, (
+                "SONIA attribution appears 0 times; expected once",
+            )),
+        )
+
+    def test_runs_2_and_3_pass(self):
+        for run in (RUN_2, RUN_3):
+            with self.subTest(run=run.name):
+                self.assertEqual(
+                    check_attribution(read_brief(run), read_transcript(run)),
+                    CheckResult("C6", True, (
+                        "SONIA attribution present once",
+                    )),
+                )
+
+    def test_twice_fails(self):
+        brief = read_brief(RUN_2) + "\n" + SONIA_NOTE + "\n"
+        self.assertEqual(
+            check_attribution(brief, read_transcript(RUN_2)).details,
+            ("SONIA attribution appears 2 times; expected once",),
+        )
+
+    def test_not_required_without_the_note_in_results(self):
+        self.assertEqual(
+            check_attribution("No attribution here.", BANK_RATE_ONLY),
+            CheckResult("C6", True, ("No attribution required",)),
+        )
+
+    def test_required_by_a_note_in_a_successful_result(self):
+        transcript = run_with("2026-12-18", ("get_boe_series", {
+            "ok": True, "observations": [], "notes": [SONIA_NOTE]}))
+        self.assertFalse(check_attribution("Nothing.", transcript).passed)

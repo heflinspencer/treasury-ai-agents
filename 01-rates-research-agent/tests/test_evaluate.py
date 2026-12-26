@@ -1,5 +1,6 @@
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -12,7 +13,18 @@ import evaluate
 import treasury_tool
 from brief import MODEL
 from eval_scenarios import SCENARIOS, Scenario, always_fails, fails_once
-from evaluate import git_info, main, plan_text, run_batch, select
+from eval_checks import CheckResult
+from evaluate import (
+    git_info,
+    grade_batch,
+    grade_run,
+    latest_batch,
+    main,
+    plan_text,
+    results_markdown,
+    run_batch,
+    select,
+)
 from tests.test_brief import FakeClient, reply, text
 from treasury_tool import SourceDataError
 
@@ -262,3 +274,187 @@ class TestCli(TempRoot):
         with self.assertRaises(SystemExit) as caught:
             self.cli(["run", "--scenarios", "S11"], "y")
         self.assertEqual(caught.exception.code, 2)
+
+
+FIXTURE_RUNS = Path(__file__).parent / "fixtures" / "runs"
+RUN_2 = "2026-12-18_20261220T173811Z"
+RUN_3 = "2026-12-18_20261225T002134Z"
+
+
+def record(scenario, repeat, stem=None, exit_code=0, error=None):
+    run_id = stem.split("_")[1] if stem else f"2026122{repeat}T000000Z"
+    return {"scenario": scenario, "repeat": repeat, "run_id": run_id,
+            "brief": f"{scenario}/{stem}.md" if stem else None,
+            "transcript": (f"{scenario}/{stem}.transcript.json"
+                           if stem else None),
+            "exit_code": exit_code, "error": error, "api_calls": 4}
+
+
+def make_batch(root: Path, batch_id: str, runs: list, dirty=False) -> Path:
+    """A batch folder from recorded fixture runs and a manifest."""
+    batch_dir = root / batch_id
+    batch_dir.mkdir(parents=True)
+    for run in runs:
+        for key in ("brief", "transcript"):
+            if run[key]:
+                target = batch_dir / run[key]
+                target.parent.mkdir(exist_ok=True)
+                shutil.copy(FIXTURE_RUNS / Path(run[key]).name, target)
+    manifest = {"batch_id": batch_id, "model": MODEL, "commit": "abc1234",
+                "dirty": dirty, "started_at": "x", "finished_at": "y",
+                "runs": runs}
+    (batch_dir / "manifest.json").write_text(json.dumps(manifest))
+    return batch_dir
+
+
+class TestLatestBatch(TempRoot):
+    def test_newest_with_a_manifest(self):
+        make_batch(self.root, "20261224T000000Z", [])
+        make_batch(self.root, "20261225T000000Z", [])
+        (self.root / "20261226T000000Z").mkdir()  # no manifest
+        self.assertEqual(latest_batch(self.root),
+                         self.root / "20261225T000000Z")
+
+    def test_none(self):
+        with self.assertRaisesRegex(FileNotFoundError, "No batch"):
+            latest_batch(self.root)
+
+
+class TestGradeRun(TempRoot):
+    def test_run_3_passes_every_case_under_s1(self):
+        run = record("S1", 1, RUN_3)
+        batch_dir = make_batch(self.root, "B", [run])
+        results = grade_run(batch_dir, run, BY_NAME["S1"])
+        self.assertEqual([r.case for r in results],
+                         ["C1", "C2", "C3", "C4", "C5", "C6"])
+        self.assertTrue(all(r.passed for r in results), results)
+
+    def test_no_c5_without_pins(self):
+        run = record("S6", 1, RUN_3)
+        batch_dir = make_batch(self.root, "B", [run])
+        self.assertEqual([r.case for r in grade_run(batch_dir, run,
+                                                    BY_NAME["S6"])],
+                         ["C1", "C2", "C3", "C4", "C6"])
+
+    def test_crash_fails_every_case_with_the_error(self):
+        run = record("S1", 1, exit_code=None, error="RuntimeError: boom")
+        self.assertEqual(
+            grade_run(self.root, run, BY_NAME["S1"]),
+            [CheckResult(case, False, ("RuntimeError: boom",))
+             for case in ("C1", "C2", "C3", "C4", "C5", "C6")],
+        )
+
+    def test_no_brief_gives_the_exit_code(self):
+        run = record("S6", 1, exit_code=1)
+        self.assertEqual(
+            grade_run(self.root, run, BY_NAME["S6"]),
+            [CheckResult(case, False, ("no brief: exit 1",))
+             for case in ("C1", "C2", "C3", "C4", "C6")],
+        )
+
+
+class TestGradeBatch(TempRoot):
+    def test_counts_and_failures(self):
+        runs = [record("S1", 1, RUN_3), record("S1", 2, RUN_2),
+                record("S6", 1, exit_code=1)]
+        results = grade_batch(make_batch(self.root, "B", runs))
+        self.assertEqual(results["batch_id"], "B")
+        self.assertEqual(results["scenarios"], {
+            "S1": {"runs": 2, "pinned": True, "all_cases": 1,
+                   "cases": {"C1": 2, "C2": 2, "C3": 2, "C4": 2, "C5": 1,
+                             "C6": 2}},
+            "S6": {"runs": 1, "pinned": False, "all_cases": 0,
+                   "cases": {"C1": 0, "C2": 0, "C3": 0, "C4": 0, "C6": 0}},
+        })
+        failures = [(f["scenario"], f["run_id"], f["case"])
+                    for f in results["failures"]]
+        # One entry per detail line: run 2's C5 has six (the UK
+        # values that predate the re-pin).
+        self.assertEqual(failures, [("S1", "20261220T173811Z", "C5")] * 6 + [
+            ("S6", "20261221T000000Z", "C1"),
+            ("S6", "20261221T000000Z", "C2"),
+            ("S6", "20261221T000000Z", "C3"),
+            ("S6", "20261221T000000Z", "C4"),
+            ("S6", "20261221T000000Z", "C6"),
+        ])
+        # Run 2 is from 20 Dec: its UK values predate the re-pin.
+        self.assertIn("the source data has changed",
+                      results["failures"][0]["detail"])
+
+    def test_scenarios_in_scenario_order(self):
+        runs = [record("S6", 1, exit_code=1), record("S1", 1, RUN_3)]
+        results = grade_batch(make_batch(self.root, "B", runs))
+        self.assertEqual(list(results["scenarios"]), ["S1", "S6"])
+
+    def test_unknown_scenario(self):
+        batch_dir = make_batch(self.root, "B", [record("SX", 1, RUN_3)])
+        with self.assertRaisesRegex(ValueError, "SX"):
+            grade_batch(batch_dir)
+
+
+class TestResultsMarkdown(TempRoot):
+    def test_one_clean_run(self):
+        results = grade_batch(make_batch(
+            self.root, "20261225T002134Z", [record("S1", 1, RUN_3)]))
+        self.assertEqual(results_markdown(results), (
+            "# Evaluation results: batch 20261225T002134Z\n"
+            "\n"
+            f"Model: {MODEL}. Commit: abc1234.\n"
+            "\n"
+            "| Case | S1 |\n"
+            "|---|---|\n"
+            "| C1 Figures traced to tool results | 1/1 |\n"
+            "| C2 Table values match the oracle | 1/1 |\n"
+            "| C3 Rule-B baseline dates | 1/1 |\n"
+            "| C4 Figures from calculator calls | 1/1 |\n"
+            "| C5 Hand-pinned values | 1/1 |\n"
+            "| C6 Licence attribution once | 1/1 |\n"
+            "| All cases | 1/1 |\n"
+            "\n"
+            "Each cell: runs passing / runs made. All cases: runs that "
+            "passed every case that applies to them.\n"
+            "\n"
+            "## Failures\n"
+            "\n"
+            "None.\n"
+        ))
+
+    def test_failures_not_pinned_dirty_and_hand_check(self):
+        runs = [record("S1", 1, RUN_2), record("S4", 1, RUN_3),
+                record("S6", 1, exit_code=None, error="RuntimeError: boom")]
+        results = grade_batch(make_batch(self.root, "B", runs, dirty=True))
+        text = results_markdown(results)
+        self.assertIn("Commit: abc1234 (uncommitted changes: results may "
+                      "not match this commit).", text)
+        self.assertIn("| C5 Hand-pinned values | 0/1 | 0/1 | not pinned |",
+                      text)
+        self.assertIn("- S6 20261221T000000Z C1: RuntimeError: boom", text)
+        self.assertIn("## To check by hand", text)
+        self.assertIn("- S4: S4/2026-12-18_20261225T002134Z.md", text)
+
+
+class TestGradeCli(TempRoot):
+    def cli(self, argv):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = main(argv, out_root=self.root)
+        return code, out.getvalue()
+
+    def test_grades_latest_and_writes_files(self):
+        make_batch(self.root, "20261224T000000Z", [record("S1", 1, RUN_2)])
+        batch_dir = make_batch(self.root, "20261225T000000Z",
+                               [record("S1", 1, RUN_3)])
+        code, out = self.cli(["grade"])
+        self.assertEqual(code, 0)
+        self.assertIn("| All cases | 1/1 |", out)
+        self.assertTrue((batch_dir / "results.md").exists())
+        saved = json.loads((batch_dir / "results.json").read_text())
+        self.assertEqual(saved["batch_id"], "20261225T000000Z")
+
+    def test_batch_option(self):
+        older = make_batch(self.root, "20261224T000000Z",
+                           [record("S1", 1, RUN_2)])
+        make_batch(self.root, "20261225T000000Z", [record("S1", 1, RUN_3)])
+        code, out = self.cli(["grade", "--batch", "20261224T000000Z"])
+        self.assertIn("| All cases | 0/1 |", out)
+        self.assertTrue((older / "results.md").exists())
