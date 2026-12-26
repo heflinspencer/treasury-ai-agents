@@ -10,6 +10,8 @@ from eval_checks import (
     brief_body,
     brief_figures,
     check_attribution,
+    check_commentary,
+    check_consistency,
     check_sources,
     check_baseline_dates,
     check_figures_traced,
@@ -21,6 +23,7 @@ from eval_checks import (
     calc_calls,
     check_calculations,
     expected,
+    extract_commentary,
     parse_tables,
     result_numbers,
 )
@@ -1362,4 +1365,233 @@ class TestCheckSources(unittest.TestCase):
         self.assertEqual(
             check_sources("Body.", sourced()),
             CheckResult("C7", True, ("No sources fetched",)),
+        )
+
+
+RUN_1_COMMENTARY = (
+    "UK policy rate was unchanged, and SONIA was essentially flat. "
+    "US Treasury yields rose at both the 2y and 10y. The 10y rose more "
+    "than the 2y, so the 2s10s curve steepened modestly."
+)
+RUN_3_COMMENTARY = (
+    "UK policy settings were unchanged over the week. SONIA stayed in "
+    "line with Bank Rate. US Treasury yields rose at both tenors. The "
+    "10y rose more than the 2y, so the 2s10s curve steepened. The tool "
+    "returned no notes that affect these figures."
+)
+
+
+def with_commentary(text: str) -> str:
+    """Run 2's brief with its commentary replaced."""
+    old = extract_commentary(read_brief(RUN_2))
+    return run_2_with(old, text)
+
+
+class TestExtractCommentary(unittest.TestCase):
+    def test_inline_after_the_heading(self):
+        self.assertEqual(extract_commentary(read_brief(RUN_1)),
+                         RUN_1_COMMENTARY)
+
+    def test_heading_on_its_own_line(self):
+        self.assertEqual(extract_commentary(read_brief(RUN_3)),
+                         RUN_3_COMMENTARY)
+
+    def test_markdown_heading_and_stop_at_next_heading(self):
+        brief = ("## Commentary\nFirst.\n\nSecond.\n\n"
+                 "**Data notes:** lag.\n")
+        self.assertEqual(extract_commentary(brief), "First.\n\nSecond.")
+
+    def test_never_reads_past_the_body(self):
+        # A plain "Sources:" line is not a bold heading: only the
+        # body cut stops the commentary there.
+        brief = "**Commentary:** Flat.\nSources:\n- url\n"
+        self.assertEqual(extract_commentary(brief), "Flat.")
+
+    def test_word_commentary_mid_line_is_not_the_heading(self):
+        brief = ("The tables come before the Commentary.\n\n"
+                 "**Commentary:** Flat.\n")
+        self.assertEqual(extract_commentary(brief), "Flat.")
+
+    def test_none(self):
+        self.assertIsNone(extract_commentary(read_brief(RUN_2).replace(
+            "**Commentary:**", "**Summary:**")))
+
+    def test_empty_commentary_is_none(self):
+        self.assertIsNone(extract_commentary("**Commentary:**\n\n**Sources**\n"))
+
+
+class TestCheckCommentary(unittest.TestCase):
+    def test_runs_1_and_3_pass(self):
+        for run, words in ((RUN_1, 33), (RUN_3, 43)):
+            with self.subTest(run=run.name):
+                self.assertEqual(check_commentary(read_brief(run)),
+                                 CheckResult("C8", True, (
+                                     f"Commentary within the rules "
+                                     f"({words} words)",)))
+
+    def test_run_2_overclaims(self):
+        self.assertEqual(check_commentary(read_brief(RUN_2)),
+                         CheckResult("C8", False, (
+                             'Commentary overclaims: "across the curve"',)))
+
+    def test_phrases_ignore_case(self):
+        result = check_commentary(with_commentary("Rates fell at the Long End."))
+        self.assertEqual(result.details,
+                         ('Commentary overclaims: "long end"',))
+
+    def test_too_long(self):
+        result = check_commentary(with_commentary("Flat. " * 81))
+        self.assertEqual(result.details,
+                         ("Commentary has 81 words; at most 80",))
+
+    def test_eighty_words_pass(self):
+        self.assertTrue(check_commentary(with_commentary("Flat. " * 80)).passed)
+
+    def test_figures(self):
+        result = check_commentary(with_commentary(
+            "The 2y rose 7 bp to 4.81 on 2026-12-18."))
+        self.assertEqual(result.details,
+                         ("Commentary adds figures: 7, 4.81",))
+
+    def test_tenor_not_in_table(self):
+        result = check_commentary(with_commentary(
+            "The 30y and the 5-year were not shown; the 10y rose."))
+        self.assertEqual(result.details,
+                         ("Commentary names tenors not in Table 1: 30y, 5y",))
+
+    def test_tenor_with_an_unavailable_row_allowed(self):
+        brief = TABLE_1_HEADER + BANK_RATE_ROW + (
+            "| US Treasury 10y | Unavailable | n/a | n/a | n/a |\n\n"
+            "**Commentary:** The 10y was unavailable this week.\n"
+        )
+        self.assertTrue(check_commentary(brief).passed)
+
+    def test_no_commentary(self):
+        brief = read_brief(RUN_2).replace("**Commentary:**", "**Summary:**")
+        self.assertEqual(check_commentary(brief),
+                         CheckResult("C8", False, ("No commentary found",)))
+
+    def test_every_problem_listed_in_order(self):
+        text = "The 30y rose 5 bp across the curve. " + "Flat. " * 75
+        self.assertEqual(check_commentary(with_commentary(text)).details, (
+            "Commentary has 83 words; at most 80",
+            "Commentary adds figures: 5",
+            "Commentary names tenors not in Table 1: 30y",
+            'Commentary overclaims: "across the curve"',
+        ))
+
+    def test_format_error_fails(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW * 2)
+        result = check_commentary(brief)
+        self.assertFalse(result.passed)
+        self.assertRegex(result.details[0], "^Table format: .*twice")
+
+
+def run_tuple(run: Path, brief=None, transcript=None):
+    return (run.name.split("_")[1],
+            brief if brief is not None else read_brief(run),
+            transcript if transcript is not None else read_transcript(run))
+
+
+RUN_1_ID = "20261220T172506Z"
+RUN_2_ID = "20261220T173811Z"
+RUN_3_ID = "20261225T002134Z"
+
+
+class TestCheckConsistency(unittest.TestCase):
+    def test_fewer_than_two_runs(self):
+        self.assertIsNone(check_consistency([]))
+        self.assertIsNone(check_consistency([run_tuple(RUN_1)]))
+
+    def test_runs_1_and_2_agree(self):
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1), run_tuple(RUN_2)]),
+            CheckResult("C11", True, (
+                "2 runs: same data-tool calls and table figures",)),
+        )
+
+    def test_run_3_differs_from_run_1_in_uk_values(self):
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1), run_tuple(RUN_3)]),
+            CheckResult("C11", False, (
+                f"{RUN_3_ID} vs {RUN_1_ID}: table figures differ: "
+                "bank_rate date, bank_rate baseline_date, sonia latest, "
+                "sonia date, sonia change, sonia baseline_date",)),
+        )
+
+    def test_every_later_run_compared_with_the_first(self):
+        result = check_consistency(
+            [run_tuple(RUN_1), run_tuple(RUN_2), run_tuple(RUN_3)])
+        self.assertEqual(len(result.details), 1)
+        self.assertTrue(result.details[0].startswith(
+            f"{RUN_3_ID} vs {RUN_1_ID}:"))
+
+    def test_data_tool_calls_differ(self):
+        transcript = edit_call(
+            read_transcript(RUN_2),
+            {"start_date": "2026-12-04", "end_date": "2026-12-18",
+             "tenors": ["2y", "10y"]},
+            input={"start_date": "2026-12-04", "end_date": "2026-12-18"},
+        )
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1),
+                               run_tuple(RUN_2, transcript=transcript)]).details,
+            (f"{RUN_2_ID} vs {RUN_1_ID}: data-tool calls differ",),
+        )
+
+    def test_call_order_does_not_matter(self):
+        transcript = copy.deepcopy(read_transcript(RUN_2))
+        first_turn = transcript["messages"][1]["content"]
+        first_turn.reverse()
+        self.assertTrue(check_consistency(
+            [run_tuple(RUN_1), run_tuple(RUN_2, transcript=transcript)]).passed)
+
+    def test_calculator_calls_not_compared(self):
+        # How Claude orders its arithmetic is not consistency of
+        # the brief; the figures that come out of it are.
+        transcript = with_extra_call(
+            read_transcript(RUN_2), "difference_bp", {"a": "5", "b": "4"},
+            {"ok": True, "a": "5", "b": "4", "difference_bp": "100"})
+        self.assertTrue(check_consistency(
+            [run_tuple(RUN_1), run_tuple(RUN_2, transcript=transcript)]).passed)
+
+    def test_spread_differs(self):
+        brief = run_2_with("| Weekly change | 3 |", "| Weekly change | 2 |")
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1),
+                               run_tuple(RUN_2, brief=brief)]).details,
+            (f"{RUN_2_ID} vs {RUN_1_ID}: table figures differ: 2s10s change",),
+        )
+
+    def test_row_or_table_missing(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, "")
+        brief = brief.replace("| Date | Spread |", "| Day | Spread |")
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1),
+                               run_tuple(RUN_2, brief=brief)]).details,
+            (f"{RUN_2_ID} vs {RUN_1_ID}: table figures differ: "
+             "sonia row, 2s10s table",),
+        )
+
+    def test_unreadable_table(self):
+        brief = run_2_with(RUN_2_SONIA_ROW, RUN_2_SONIA_ROW * 2)
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1),
+                               run_tuple(RUN_2, brief=brief)]).details,
+            (f"{RUN_2_ID} vs {RUN_1_ID}: table unreadable",),
+        )
+
+    def test_both_kinds_of_difference(self):
+        transcript = edit_call(
+            read_transcript(RUN_2),
+            {"start_date": "2026-12-04", "end_date": "2026-12-18",
+             "tenors": ["2y", "10y"]},
+            input={"start_date": "2026-12-04", "end_date": "2026-12-18"},
+        )
+        brief = run_2_with("| Weekly change | 3 |", "| Weekly change | 2 |")
+        self.assertEqual(
+            check_consistency([run_tuple(RUN_1),
+                               run_tuple(RUN_2, brief, transcript)]).details,
+            (f"{RUN_2_ID} vs {RUN_1_ID}: data-tool calls differ",
+             f"{RUN_2_ID} vs {RUN_1_ID}: table figures differ: 2s10s change"),
         )

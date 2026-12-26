@@ -25,11 +25,14 @@ from eval_checks import (
     CheckResult,
     check_attribution,
     check_baseline_dates,
+    check_commentary,
+    check_consistency,
     check_calculations,
     check_figures_traced,
     check_pinned,
     check_sources,
     check_table_values,
+    extract_commentary,
 )
 from eval_scenarios import SCENARIOS
 
@@ -180,6 +183,7 @@ CASE_NAMES = {
     "C5": "Hand-pinned values",
     "C6": "Licence attribution once",
     "C7": "Sources: URLs and retrieval times",
+    "C8": "Commentary within the rules",
 }
 
 # Scenarios where a person must read whether the brief says the
@@ -225,6 +229,7 @@ def grade_run(batch_dir: Path, record: dict, scenario) -> list:
         results.append(check_pinned(brief_text, transcript, scenario.pins))
     results.append(check_attribution(brief_text, transcript))
     results.append(check_sources(brief_text, transcript))
+    results.append(check_commentary(brief_text))
     return results
 
 
@@ -238,32 +243,65 @@ def grade_batch(batch_dir: Path) -> dict:
     present = {r["scenario"] for r in manifest["runs"]}
     scenarios = {
         s.name: {"runs": 0, "pinned": bool(s.pins), "all_cases": 0,
-                 "cases": dict.fromkeys(_cases(s), 0)}
+                 "cases": dict.fromkeys(_cases(s), 0), "consistency": None}
         for s in SCENARIOS if s.name in present
     }
-    failures = []
+    failures = {name: [] for name in scenarios}
+    with_brief = {name: [] for name in scenarios}
     for record in manifest["runs"]:
-        counts = scenarios[record["scenario"]]
+        name = record["scenario"]
+        counts = scenarios[name]
         counts["runs"] += 1
-        results = grade_run(batch_dir, record, by_name[record["scenario"]])
+        results = grade_run(batch_dir, record, by_name[name])
         for result in results:
             if result.passed:
                 counts["cases"][result.case] += 1
                 continue
             for detail in result.details:
-                failures.append({"scenario": record["scenario"],
-                                 "run_id": record["run_id"],
-                                 "case": result.case, "detail": detail})
+                failures[name].append({"scenario": name,
+                                       "run_id": record["run_id"],
+                                       "case": result.case, "detail": detail})
         if all(result.passed for result in results):
             counts["all_cases"] += 1
+        if record["brief"] and record["transcript"]:
+            with_brief[name].append((
+                record["run_id"],
+                (batch_dir / record["brief"]).read_text(encoding="utf-8"),
+                json.loads((batch_dir / record["transcript"])
+                           .read_text(encoding="utf-8")),
+            ))
+    # C11 is per scenario: its failures follow the scenario's runs.
+    for name, runs in with_brief.items():
+        consistency = check_consistency(runs)
+        if consistency is None:
+            continue
+        scenarios[name]["consistency"] = {
+            "passed": consistency.passed, "details": list(consistency.details)}
+        if not consistency.passed:
+            failures[name] += [{"scenario": name, "run_id": "(scenario)",
+                                "case": "C11", "detail": detail}
+                               for detail in consistency.details]
     return {"batch_id": manifest["batch_id"], "model": manifest["model"],
             "commit": manifest["commit"], "dirty": manifest["dirty"],
-            "scenarios": scenarios, "failures": failures,
+            "scenarios": scenarios,
+            "failures": [f for name in scenarios for f in failures[name]],
+            "commentaries": [
+                {"scenario": r["scenario"], "run_id": r["run_id"],
+                 "text": extract_commentary(
+                     (batch_dir / r["brief"]).read_text(encoding="utf-8"))}
+                for r in manifest["runs"] if r["brief"]
+            ],
             "hand_check": [
                 {"scenario": r["scenario"], "brief": r["brief"]}
                 for r in manifest["runs"]
                 if r["scenario"] in HAND_CHECK and r["brief"]
             ]}
+
+
+def _consistency_cell(consistency: dict | None) -> str:
+    if consistency is None:
+        return "-"
+    return "pass" if consistency["passed"] else "fail"
 
 
 def results_markdown(results: dict) -> str:
@@ -289,13 +327,18 @@ def results_markdown(results: dict) -> str:
             else:
                 cells.append("not pinned" if case == "C5" else "-")
         lines.append(f"| {case} {title} | " + " | ".join(cells) + " |")
+    lines.append("| C11 Consistent across runs | " + " | ".join(
+        _consistency_cell(results["scenarios"][n]["consistency"])
+        for n in names) + " |")
     lines.append("| All cases | " + " | ".join(
         f"{results['scenarios'][n]['all_cases']}/{results['scenarios'][n]['runs']}"
         for n in names) + " |")
     lines += [
         "",
         "Each cell: runs passing / runs made. All cases: runs that "
-        "passed every case that applies to them.",
+        "passed every case that applies to them (C1 to C8). C11 "
+        "compares each scenario's runs with its first: pass, fail, "
+        "or - with fewer than two runs.",
         "",
         "## Failures",
         "",
@@ -305,6 +348,20 @@ def results_markdown(results: dict) -> str:
                   for f in results["failures"]]
     else:
         lines.append("None.")
+    if results["commentaries"]:
+        lines += [
+            "",
+            "## Commentary to read by hand",
+            "",
+            "Does it claim more than the tables show?",
+            "",
+        ]
+        lines += [
+            f"- {c['scenario']} {c['run_id']}: "
+            + (" ".join(c["text"].split()) if c["text"]
+               else "(no commentary found)")
+            for c in results["commentaries"]
+        ]
     if results["hand_check"]:
         lines += [
             "",

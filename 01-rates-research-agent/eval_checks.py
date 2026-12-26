@@ -787,3 +787,158 @@ def check_sources(brief: str, transcript: dict) -> CheckResult:
             "Sources give 1 URL and its retrieval time",))
     return CheckResult("C7", True, (
         f"Sources give {len(urls)} URLs and their retrieval times",))
+
+
+# "**Commentary:**", "**Commentary**" or "## Commentary" at a
+# line start, with the rest of the heading markup.
+_COMMENTARY_HEADING = re.compile(
+    r"^[ \t]*(?:#+[ \t]*)?\**[ \t]*Commentary[ \t]*:?[ \t]*\**[ \t]*:?[ \t]*",
+    re.MULTILINE,
+)
+_NEXT_HEADING = re.compile(r"^[ \t]*(?:#|\*\*)", re.MULTILINE)
+
+# A tenor named in prose: "10y", "1.5m", "10-year", "3-months".
+_TENOR_MENTION = re.compile(
+    r"\b(\d+(?:\.\d+)?)(?:([my])|-(year|month))s?\b", re.IGNORECASE
+)
+
+MAX_COMMENTARY_WORDS = 80
+
+# Wording that claims more of the curve than the table shows.
+# Deliberately crude: catches these phrasings only, so every
+# commentary is also listed in results.md for a hand read.
+OVERCLAIM_PHRASES = ("across the curve", "whole curve", "all maturities",
+                     "every tenor", "long end", "front end", "curve-wide")
+
+
+def extract_commentary(brief: str) -> str | None:
+    """The commentary: from its heading to the next bold or #
+    heading, within the body. None if absent or empty."""
+    body = brief_body(brief)
+    heading = _COMMENTARY_HEADING.search(body)
+    if heading is None:
+        return None
+    rest = body[heading.end():]
+    end = _NEXT_HEADING.search(rest)
+    text = (rest[:end.start()] if end else rest).strip()
+    return text or None
+
+
+def _tenors_named(text: str) -> list[str]:
+    """Tenors named in text, normalised to "10y" or "3m", in
+    first-seen order."""
+    names = []
+    for match in _TENOR_MENTION.finditer(text):
+        number, short, long = match.groups()
+        names.append(number + (short or long[0]).lower())
+    return list(dict.fromkeys(names))
+
+
+def check_commentary(brief: str) -> CheckResult:
+    """C8: the commentary keeps to the prompt's rules.
+
+    At most 80 words; no figures; no tenor without a row in
+    Table 1 (an "Unavailable" row counts); none of the listed
+    overclaim phrases. Rule-based and crude by design: what it
+    cannot judge is left to the hand read in results.md.
+    """
+    try:
+        tables = parse_tables(brief)
+    except TableFormatError as error:
+        return CheckResult("C8", False, (f"Table format: {error}",))
+    text = extract_commentary(brief)
+    if text is None:
+        return CheckResult("C8", False, ("No commentary found",))
+    problems = []
+    words = len(text.split())
+    if words > MAX_COMMENTARY_WORDS:
+        problems.append(f"Commentary has {words} words; "
+                        f"at most {MAX_COMMENTARY_WORDS}")
+    figures = brief_figures(_TENOR_MENTION.sub(" ", text))
+    if figures:
+        problems.append("Commentary adds figures: " + ", ".join(figures))
+    unlisted = [t for t in _tenors_named(text) if t not in tables["levels"]]
+    if unlisted:
+        problems.append("Commentary names tenors not in Table 1: "
+                        + ", ".join(unlisted))
+    lowered = text.lower()
+    found = [phrase for phrase in OVERCLAIM_PHRASES if phrase in lowered]
+    if found:
+        problems.append("Commentary overclaims: "
+                        + ", ".join(f'"{phrase}"' for phrase in found))
+    if problems:
+        return CheckResult("C8", False, tuple(problems))
+    return CheckResult("C8", True, (f"Commentary within the rules "
+                                    f"({words} words)",))
+
+
+def check_consistency(runs: list[tuple[str, str, dict]]) -> CheckResult | None:
+    """C11: a scenario's runs agree with its first run.
+
+    runs: (run id, brief, transcript) for each run with a brief,
+    in run order. Compared with the first: the data-tool calls
+    (name and arguments, as a set, since parallel calls can come
+    back in any order; calculator calls are left out) and the
+    table figures as parse_tables reads them, as exact strings.
+    None with fewer than two runs: nothing to compare.
+    """
+    if len(runs) < 2:
+        return None
+    first_id, first_brief, first_transcript = runs[0]
+    first_calls = _data_calls(first_transcript)
+    first_tables = _tables_or_none(first_brief)
+    problems = []
+    for run_id, brief, transcript in runs[1:]:
+        prefix = f"{run_id} vs {first_id}"
+        if _data_calls(transcript) != first_calls:
+            problems.append(f"{prefix}: data-tool calls differ")
+        tables = _tables_or_none(brief)
+        if tables is None or first_tables is None:
+            problems.append(f"{prefix}: table unreadable")
+            continue
+        differences = _table_differences(first_tables, tables)
+        if differences:
+            problems.append(f"{prefix}: table figures differ: "
+                            + ", ".join(differences))
+    if problems:
+        return CheckResult("C11", False, tuple(problems))
+    return CheckResult("C11", True, (
+        f"{len(runs)} runs: same data-tool calls and table figures",))
+
+
+def _data_calls(transcript: dict) -> list[str]:
+    """Each data-tool call as canonical JSON, sorted."""
+    calls = []
+    for message in transcript["messages"]:
+        if isinstance(message["content"], str):  # plain-text turn
+            continue
+        for block in message["content"]:
+            if block["type"] == "tool_use" and block["name"] in DATA_TOOLS:
+                calls.append(json.dumps([block["name"], block["input"]],
+                                        sort_keys=True))
+    return sorted(calls)
+
+
+def _tables_or_none(brief: str) -> dict | None:
+    try:
+        return parse_tables(brief)
+    except TableFormatError:
+        return None
+
+
+def _table_differences(first: dict, other: dict) -> list[str]:
+    """Which rows or fields differ: "sonia change", "2y row",
+    "2s10s table", in the first run's order."""
+    differences = []
+    for name in dict.fromkeys([*first["levels"], *other["levels"]]):
+        a, b = first["levels"].get(name), other["levels"].get(name)
+        if a is None or b is None:
+            differences.append(f"{name} row")
+            continue
+        differences += [f"{name} {field}" for field in a if a[field] != b[field]]
+    a, b = first["spread"], other["spread"]
+    if (a is None) != (b is None):
+        differences.append("2s10s table")
+    elif a is not None:
+        differences += [f"2s10s {field}" for field in a if a[field] != b[field]]
+    return differences

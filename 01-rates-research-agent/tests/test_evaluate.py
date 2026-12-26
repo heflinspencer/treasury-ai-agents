@@ -26,6 +26,7 @@ from evaluate import (
     select,
 )
 from tests.test_brief import FakeClient, reply, text
+from tests.test_eval_checks import RUN_3_COMMENTARY
 from treasury_tool import SourceDataError
 
 BY_NAME = {s.name: s for s in SCENARIOS}
@@ -326,7 +327,7 @@ class TestGradeRun(TempRoot):
         batch_dir = make_batch(self.root, "B", [run])
         results = grade_run(batch_dir, run, BY_NAME["S1"])
         self.assertEqual([r.case for r in results],
-                         ["C1", "C2", "C3", "C4", "C5", "C6", "C7"])
+                         ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"])
         self.assertTrue(all(r.passed for r in results), results)
 
     def test_no_c5_without_pins(self):
@@ -334,14 +335,15 @@ class TestGradeRun(TempRoot):
         batch_dir = make_batch(self.root, "B", [run])
         self.assertEqual([r.case for r in grade_run(batch_dir, run,
                                                     BY_NAME["S6"])],
-                         ["C1", "C2", "C3", "C4", "C6", "C7"])
+                         ["C1", "C2", "C3", "C4", "C6", "C7", "C8"])
 
     def test_crash_fails_every_case_with_the_error(self):
         run = record("S1", 1, exit_code=None, error="RuntimeError: boom")
         self.assertEqual(
             grade_run(self.root, run, BY_NAME["S1"]),
             [CheckResult(case, False, ("RuntimeError: boom",))
-             for case in ("C1", "C2", "C3", "C4", "C5", "C6", "C7")],
+             for case in ("C1", "C2", "C3", "C4", "C5", "C6", "C7",
+                         "C8")],
         )
 
     def test_no_brief_gives_the_exit_code(self):
@@ -349,7 +351,7 @@ class TestGradeRun(TempRoot):
         self.assertEqual(
             grade_run(self.root, run, BY_NAME["S6"]),
             [CheckResult(case, False, ("no brief: exit 1",))
-             for case in ("C1", "C2", "C3", "C4", "C6", "C7")],
+             for case in ("C1", "C2", "C3", "C4", "C6", "C7", "C8")],
         )
 
 
@@ -359,25 +361,34 @@ class TestGradeBatch(TempRoot):
                 record("S6", 1, exit_code=1)]
         results = grade_batch(make_batch(self.root, "B", runs))
         self.assertEqual(results["batch_id"], "B")
+        uk = ("bank_rate date, bank_rate baseline_date, sonia latest, "
+              "sonia date, sonia change, sonia baseline_date")
         self.assertEqual(results["scenarios"], {
             "S1": {"runs": 2, "pinned": True, "all_cases": 1,
+                   "consistency": {"passed": False, "details": [
+                       "20261220T173811Z vs 20261225T002134Z: table "
+                       f"figures differ: {uk}"]},
                    "cases": {"C1": 2, "C2": 2, "C3": 2, "C4": 2, "C5": 1,
-                             "C6": 2, "C7": 2}},
+                             "C6": 2, "C7": 2, "C8": 1}},
             "S6": {"runs": 1, "pinned": False, "all_cases": 0,
+                   "consistency": None,
                    "cases": {"C1": 0, "C2": 0, "C3": 0, "C4": 0, "C6": 0,
-                             "C7": 0}},
+                             "C7": 0, "C8": 0}},
         })
         failures = [(f["scenario"], f["run_id"], f["case"])
                     for f in results["failures"]]
         # One entry per detail line: run 2's C5 has six (the UK
-        # values that predate the re-pin).
+        # values that predate the re-pin); its C8 is the overclaim.
         self.assertEqual(failures, [("S1", "20261220T173811Z", "C5")] * 6 + [
+            ("S1", "20261220T173811Z", "C8"),
+            ("S1", "(scenario)", "C11"),
             ("S6", "20261221T000000Z", "C1"),
             ("S6", "20261221T000000Z", "C2"),
             ("S6", "20261221T000000Z", "C3"),
             ("S6", "20261221T000000Z", "C4"),
             ("S6", "20261221T000000Z", "C6"),
             ("S6", "20261221T000000Z", "C7"),
+            ("S6", "20261221T000000Z", "C8"),
         ])
         # Run 2 is from 20 Dec: its UK values predate the re-pin.
         self.assertIn("the source data has changed",
@@ -412,14 +423,24 @@ class TestResultsMarkdown(TempRoot):
             "| C5 Hand-pinned values | 1/1 |\n"
             "| C6 Licence attribution once | 1/1 |\n"
             "| C7 Sources: URLs and retrieval times | 1/1 |\n"
+            "| C8 Commentary within the rules | 1/1 |\n"
+            "| C11 Consistent across runs | - |\n"
             "| All cases | 1/1 |\n"
             "\n"
             "Each cell: runs passing / runs made. All cases: runs that "
-            "passed every case that applies to them.\n"
+            "passed every case that applies to them (C1 to C8). C11 "
+            "compares each scenario's runs with its first: pass, fail, "
+            "or - with fewer than two runs.\n"
             "\n"
             "## Failures\n"
             "\n"
             "None.\n"
+            "\n"
+            "## Commentary to read by hand\n"
+            "\n"
+            "Does it claim more than the tables show?\n"
+            "\n"
+            f"- S1 20261225T002134Z: {RUN_3_COMMENTARY}\n"
         ))
 
     def test_failures_not_pinned_dirty_and_hand_check(self):
@@ -461,3 +482,54 @@ class TestGradeCli(TempRoot):
         code, out = self.cli(["grade", "--batch", "20261224T000000Z"])
         self.assertIn("| All cases | 0/1 |", out)
         self.assertTrue((older / "results.md").exists())
+
+
+class TestCommentaryForHandRead(TempRoot):
+    def test_listed_per_run_with_a_brief(self):
+        runs = [record("S1", 1, RUN_3), record("S1", 2, exit_code=1)]
+        results = grade_batch(make_batch(self.root, "B", runs))
+        self.assertEqual(results["commentaries"], [
+            {"scenario": "S1", "run_id": "20261225T002134Z",
+             "text": RUN_3_COMMENTARY},
+        ])
+
+    def test_missing_commentary_shown(self):
+        run = record("S1", 1, RUN_3)
+        batch_dir = make_batch(self.root, "B", [run])
+        path = batch_dir / run["brief"]
+        path.write_text(path.read_text().replace("**Commentary**",
+                                                 "**Summary**"))
+        text = results_markdown(grade_batch(batch_dir))
+        self.assertIn("- S1 20261225T002134Z: (no commentary found)", text)
+
+    def test_line_breaks_flattened(self):
+        run = record("S1", 1, RUN_3)
+        batch_dir = make_batch(self.root, "B", [run])
+        path = batch_dir / run["brief"]
+        path.write_text(path.read_text().replace(
+            "over the week. SONIA", "over the week.\n\nSONIA"))
+        text = results_markdown(grade_batch(batch_dir))
+        self.assertIn("over the week. SONIA", text)
+
+
+RUN_1 = "2026-12-18_20261220T172506Z"
+
+
+class TestConsistencyInGrade(TempRoot):
+    def test_pass(self):
+        runs = [record("S1", 1, RUN_1), record("S1", 2, RUN_2)]
+        results = grade_batch(make_batch(self.root, "B", runs))
+        self.assertTrue(results["scenarios"]["S1"]["consistency"]["passed"])
+        self.assertIn("| C11 Consistent across runs | pass |",
+                      results_markdown(results))
+
+    def test_fail(self):
+        runs = [record("S1", 1, RUN_1), record("S1", 2, RUN_3)]
+        results = grade_batch(make_batch(self.root, "B", runs))
+        self.assertIn("| C11 Consistent across runs | fail |",
+                      results_markdown(results))
+
+    def test_runs_without_a_brief_left_out(self):
+        runs = [record("S1", 1, exit_code=1), record("S1", 2, RUN_3)]
+        results = grade_batch(make_batch(self.root, "B", runs))
+        self.assertIsNone(results["scenarios"]["S1"]["consistency"])
