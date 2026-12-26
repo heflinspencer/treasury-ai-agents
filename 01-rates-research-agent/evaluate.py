@@ -57,7 +57,8 @@ def plan_text(selection: list[tuple]) -> str:
         for s, n in selection
     ]
     runs = sum(n for _, n in selection)
-    lines.append(f"Total: {runs} runs, about {runs * CALLS_PER_RUN} API calls")
+    lines.append(f"Total: {runs} run{'' if runs == 1 else 's'}, "
+                 f"about {runs * CALLS_PER_RUN} API calls")
     return "\n".join(lines)
 
 

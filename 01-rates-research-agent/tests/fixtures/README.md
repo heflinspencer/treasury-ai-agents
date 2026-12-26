@@ -40,7 +40,7 @@ https://home.treasury.gov/treasury-daily-interest-rate-xml-feed
 
 ## Recorded agent runs (`runs/`)
 
-The two live runs of `brief.py` for the week ending
+Live runs of `brief.py` for the week ending
 18 December 2026, copied unmodified from `briefs/` (which
 is git-ignored). Each run is a brief as delivered (`.md`,
 with the Attribution section `main` appends) and its
@@ -51,6 +51,7 @@ checks' tests in `tests/test_eval_checks.py`.
 |---|---|
 | 20261220T172506Z | First live run: `%` suffixes, no Attribution section |
 | 20261220T173811Z | Second live run: Attribution section; commentary overclaims ("rose across the curve") |
+| 20261225T002134Z | First run through `evaluate.py` (batch 20261225T002134Z, commit `cadf5f8`): the BoE lag has caught up (both UK series end on 18 Dec), tables headed "**Table 1**" and "**Table 2: ...**" |
 
 The data in them is public: Bank of England IADB (Open
 Government Licence v3.0, statements above) and US Treasury.

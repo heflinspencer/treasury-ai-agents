@@ -80,6 +80,14 @@ class TestPlanText(unittest.TestCase):
         )
 
 
+class TestPlanTextSingular(unittest.TestCase):
+    def test_one_run(self):
+        self.assertEqual(
+            plan_text([(BY_NAME["S1"], 1)]).splitlines()[-1],
+            "Total: 1 run, about 4 API calls",
+        )
+
+
 class TestRunBatch(TempRoot):
     def test_files_and_manifest(self):
         batch_dir = self.batch([(BY_NAME["S1"], 2)], briefs(2))

@@ -17,9 +17,11 @@ _END_OF_BODY = re.compile(
     re.MULTILINE,
 )
 
-# Removed before figures are read, in this order: dates first
-# (or "2026-12-18" would give 2026, -12, -18), then 2s10s
-# (or its "10s" would survive), then tenor names.
+# Removed before figures are read, in this order: table
+# labels ("Table 1"), dates (or "2026-12-18" would give 2026,
+# -12, -18), then 2s10s (or its "10s" would survive), then
+# tenor names.
+_TABLE_LABEL = re.compile(r"\bTable \d+\b")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SPREAD_NAME = re.compile(r"2s10s")
 _TENOR = re.compile(r"\b\d+(?:\.\d+)?[my]\b")
@@ -49,12 +51,13 @@ def brief_body(brief: str) -> str:
 def brief_figures(body: str) -> list[str]:
     """Every figure in the body, in order, as written.
 
-    Dates, the name 2s10s and tenor names are not figures.
+    Table labels ("Table 1"), dates, the name 2s10s and tenor
+    names are not figures.
     A % suffix is not part of a figure. The Unicode minus
     sign is read as "-".
     """
     text = body.replace(_UNICODE_MINUS, "-")
-    for pattern in (_DATE, _SPREAD_NAME, _TENOR):
+    for pattern in (_TABLE_LABEL, _DATE, _SPREAD_NAME, _TENOR):
         text = pattern.sub(" ", text)
     return _FIGURE.findall(text)
 

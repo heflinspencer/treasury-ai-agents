@@ -25,6 +25,9 @@ from eval_checks import (
 RUNS = Path(__file__).parent / "fixtures" / "runs"
 RUN_1 = RUNS / "2026-12-18_20261220T172506Z"
 RUN_2 = RUNS / "2026-12-18_20261220T173811Z"
+# First run through evaluate.py (25 Dec): no BoE lag left,
+# tables headed "**Table 1**" and "**Table 2: ...**".
+RUN_3 = RUNS / "2026-12-18_20261225T002134Z"
 
 
 def read_brief(run: Path) -> str:
@@ -141,6 +144,19 @@ class TestBriefFigures(unittest.TestCase):
             WEEK_18_DEC,
         )
 
+    def test_table_labels_removed(self):
+        self.assertEqual(
+            brief_figures("**Table 1**\n| 4.81 |\n**Table 2: US 2s10s (bp)**"),
+            ["4.81"],
+        )
+
+    def test_run_3(self):
+        # The "7" is from "7 days earlier" in the opening note.
+        self.assertEqual(brief_figures(brief_body(read_brief(RUN_3))), [
+            "7", "4.0000", "0", "3.9863", "0", "4.81", "7", "4.98", "10",
+            "17", "14", "3",
+        ])
+
     def test_dates_removed(self):
         self.assertEqual(
             brief_figures("On 2026-12-18 the 2y was 4.81."),
@@ -246,6 +262,14 @@ class TestCheckFiguresTraced(unittest.TestCase):
             read_brief(RUN_2), read_transcript(RUN_2)
         )
         self.assertTrue(result.passed)
+
+    def test_run_3_passes(self):
+        result = check_figures_traced(
+            read_brief(RUN_3), read_transcript(RUN_3)
+        )
+        self.assertEqual(result, CheckResult(
+            "C1", True, ("12 figures, all in tool results",),
+        ))
 
     def test_changed_figure_fails(self):
         brief = read_brief(RUN_1).replace("| 4.81% |", "| 4.82% |")
