@@ -24,6 +24,22 @@ _END_OF_BODY = re.compile(
 # -12, -18), then 2s10s (or its "10s" would survive), then
 # tenor names.
 _TABLE_LABEL = re.compile(r"\bTable \d+\b")
+_MONTH = (r"(?:January|February|March|April|May|June|July|August|"
+          r"September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|"
+          r"Aug|Sep|Sept|Oct|Nov|Dec)")
+_DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+# Dates in words (capitalised month names only, so "may 5" is
+# untouched): "16-17 December", "18 Dec", "December 17",
+# "December 2026", and ordinals such as "the 17th".
+_DATE_IN_WORDS = re.compile(
+    rf"\b{_DAY}(?:\s*[\u2013-]\s*{_DAY})?\s+{_MONTH}\b"
+    rf"|\b{_MONTH}\s+(?:{_DAY}\b(?:,\s*\d{{4}})?|\d{{4}}\b)"
+    r"|\b\d{1,2}(?:st|nd|rd|th)\b"
+)
+# A duration such as rule B's "7 days" or "1 to 2 business days".
+_DURATION = re.compile(
+    r"\b\d+(?:\s*(?:to|\u2013|-)\s*\d+)?\s+(?:business\s+|working\s+)?days?\b"
+)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SPREAD_NAME = re.compile(r"2s10s")
 _TENOR = re.compile(r"\b\d+(?:\.\d+)?[my]\b")
@@ -53,13 +69,15 @@ def brief_body(brief: str) -> str:
 def brief_figures(body: str) -> list[str]:
     """Every figure in the body, in order, as written.
 
-    Table labels ("Table 1"), dates, the name 2s10s and tenor
-    names are not figures.
+    Table labels ("Table 1"), dates (ISO or in words),
+    durations ("7 days"), the name 2s10s and tenor names are
+    not figures.
     A % suffix is not part of a figure. The Unicode minus
     sign is read as "-".
     """
     text = body.replace(_UNICODE_MINUS, "-")
-    for pattern in (_TABLE_LABEL, _DATE, _SPREAD_NAME, _TENOR):
+    for pattern in (_TABLE_LABEL, _DATE_IN_WORDS, _DURATION, _DATE,
+                    _SPREAD_NAME, _TENOR):
         text = pattern.sub(" ", text)
     return _FIGURE.findall(text)
 
@@ -102,6 +120,23 @@ def _collect(value, numbers: set[str]) -> None:
         numbers.add(value)
 
 
+def _error_message_numbers(transcript: dict) -> set[str]:
+    """Numbers inside failed tool results' messages ("HTTP 503
+    for month 202612"), which a brief may quote when it explains
+    a gap. Successful results' prose still adds nothing."""
+    numbers = set()
+    for message in transcript["messages"]:
+        if isinstance(message["content"], str):  # plain-text turn
+            continue
+        for block in message["content"]:
+            if block["type"] != "tool_result":
+                continue
+            result = json.loads(block["content"])
+            if result.get("ok") is False:
+                numbers.update(_FIGURE.findall(result.get("message", "")))
+    return numbers
+
+
 def check_figures_traced(brief: str, transcript: dict) -> CheckResult:
     """C1: every figure in the brief's body is, exactly as
     written, a value in some tool result.
@@ -113,7 +148,7 @@ def check_figures_traced(brief: str, transcript: dict) -> CheckResult:
     figures = brief_figures(brief_body(brief))
     if not figures:
         return CheckResult("C1", False, ("No figures found in the brief",))
-    known = result_numbers(transcript)
+    known = result_numbers(transcript) | _error_message_numbers(transcript)
     untraced = [f for f in dict.fromkeys(figures) if f not in known]
     if untraced:
         return CheckResult(
@@ -290,8 +325,6 @@ _LABELS = {
     "10y": re.compile(r"\b10(?:y|-year)\b"),
 }
 
-# Table 2 row kinds, keyed by how the first cell marks them.
-_SPREAD_ROWS = {"(latest)": "latest", "(baseline)": "baseline"}
 
 
 def parse_tables(brief: str) -> dict:
@@ -403,7 +436,7 @@ def _spread_table(lines: list[str]) -> dict | None:
                 "Table 2 row must have 2 cells: " + " | ".join(cells)
             )
         label, value = cells
-        kind = _spread_kind(label)
+        kind = _spread_kind(label, seen)
         if kind in seen:
             raise TableFormatError(f"Table 2 {kind} row appears twice")
         seen.add(kind)
@@ -414,13 +447,21 @@ def _spread_table(lines: list[str]) -> dict | None:
     return spread
 
 
-def _spread_kind(label: str) -> str:
+def _spread_kind(label: str, seen: set) -> str:
+    """Which Table 2 row this is. The prompt asks for "latest and
+    baseline rows, then a Weekly change row", so a row is named
+    by "latest" or "baseline" anywhere in its label (any case),
+    or, with neither word, by a date alone: the first such row
+    is the latest, the next the baseline."""
     lowered = label.lower()
-    for marker, kind in _SPREAD_ROWS.items():
-        if marker in lowered:
-            return kind
     if lowered.startswith("weekly change"):
         return "change"
+    if "latest" in lowered:
+        return "latest"
+    if "baseline" in lowered:
+        return "baseline"
+    if _DATE.search(label):
+        return "latest" if "latest" not in seen else "baseline"
     raise TableFormatError(
         f"Table 2 row {label!r} is not latest, baseline or weekly change"
     )
@@ -454,7 +495,7 @@ def check_table_values(brief: str, transcript: dict) -> CheckResult:
 def _level_problems(name: str, want: dict | None,
                     row: dict | None) -> list[str]:
     if want is None:
-        shown = [row[k] for k in ("latest", "change")
+        shown = [row[k] for k in ("latest", "change", "date", "baseline_date")
                  if row and row[k] is not None]
         return _shown_without_data(name, shown)
     if row is None:
@@ -472,9 +513,10 @@ def _level_problems(name: str, want: dict | None,
 
 
 def _spread_problems(want: dict | None, spread: dict | None) -> list[str]:
-    figures = ("latest", "baseline", "change")
+    shown_fields = ("latest", "baseline", "change", "latest_date",
+                    "baseline_date")
     if want is None:
-        shown = [spread[k] for k in figures
+        shown = [spread[k] for k in shown_fields
                  if spread and spread[k] is not None]
         return _shown_without_data("2s10s", shown)
     if spread is None:
@@ -834,10 +876,20 @@ def _tenors_named(text: str) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def _table_figures(tables: dict) -> set[Decimal]:
+    """Every figure the tables show, as numbers."""
+    cells = [row[k] for row in tables["levels"].values()
+             for k in ("latest", "change")]
+    if tables["spread"]:
+        cells += [tables["spread"][k] for k in ("latest", "baseline", "change")]
+    return {Decimal(cell) for cell in cells if cell is not None}
+
+
 def check_commentary(brief: str) -> CheckResult:
     """C8: the commentary keeps to the prompt's rules.
 
-    At most 80 words; no figures; no tenor without a row in
+    At most 80 words; no figures the tables do not show (the
+    prompt bans new figures, not restated ones); no tenor without a row in
     Table 1 (an "Unavailable" row counts); none of the listed
     overclaim phrases. Rule-based and crude by design: what it
     cannot judge is left to the hand read in results.md.
@@ -854,9 +906,13 @@ def check_commentary(brief: str) -> CheckResult:
     if words > MAX_COMMENTARY_WORDS:
         problems.append(f"Commentary has {words} words; "
                         f"at most {MAX_COMMENTARY_WORDS}")
+    in_tables = _table_figures(tables)
     figures = brief_figures(_TENOR_MENTION.sub(" ", text))
-    if figures:
-        problems.append("Commentary adds figures: " + ", ".join(figures))
+    new_figures = [f for f in dict.fromkeys(figures)
+                   if Decimal(f) not in in_tables]
+    if new_figures:
+        problems.append("Commentary adds figures not in the tables: "
+                        + ", ".join(new_figures))
     unlisted = [t for t in _tenors_named(text) if t not in tables["levels"]]
     if unlisted:
         problems.append("Commentary names tenors not in Table 1: "

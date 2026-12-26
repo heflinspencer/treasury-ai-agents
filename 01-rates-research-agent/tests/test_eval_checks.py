@@ -34,6 +34,10 @@ RUN_2 = RUNS / "2026-12-18_20261220T173811Z"
 # First run through evaluate.py (25 Dec): no BoE lag left,
 # tables headed "**Table 1**" and "**Table 2: ...**".
 RUN_3 = RUNS / "2026-12-18_20261225T002134Z"
+# From the full batch 20261226T230411Z (see fixtures README).
+RUN_4 = RUNS / "2026-12-18_20261226T230433Z"  # S1: Table 2 plain dates
+RUN_5 = RUNS / "2026-12-18_20261226T230611Z"  # S4: Treasury down
+RUN_6 = RUNS / "2026-12-18_20261226T230922Z"  # S9: no 10y
 
 
 def read_brief(run: Path) -> str:
@@ -90,13 +94,12 @@ def tool_use(name: str, tool_input: dict) -> dict:
 
 # Both live runs for the week ending 18 Dec give the same
 # figures in the same order: table 1 (level, change per
-# series), table 2 (2s10s latest, baseline, change), then
-# the "7" in the Data notes ("on or before 7 days before").
+# series), then table 2 (2s10s latest, baseline, change). The
+# "7" in "on or before 7 days before" is a duration (F3).
 WEEK_18_DEC = [
     "4.0000", "0", "3.9867", "0.11",
     "4.81", "7", "4.98", "10",
     "17", "14", "3",
-    "7",
 ]
 
 
@@ -157,9 +160,9 @@ class TestBriefFigures(unittest.TestCase):
         )
 
     def test_run_3(self):
-        # The "7" is from "7 days earlier" in the opening note.
+        # "7 days earlier" in the opening note is a duration (F3).
         self.assertEqual(brief_figures(brief_body(read_brief(RUN_3))), [
-            "7", "4.0000", "0", "3.9863", "0", "4.81", "7", "4.98", "10",
+            "4.0000", "0", "3.9863", "0", "4.81", "7", "4.98", "10",
             "17", "14", "3",
         ])
 
@@ -260,7 +263,7 @@ class TestCheckFiguresTraced(unittest.TestCase):
             read_brief(RUN_1), read_transcript(RUN_1)
         )
         self.assertEqual(result, CheckResult(
-            "C1", True, ("12 figures, all in tool results",),
+            "C1", True, ("11 figures, all in tool results",),
         ))
 
     def test_run_2_passes(self):
@@ -274,7 +277,7 @@ class TestCheckFiguresTraced(unittest.TestCase):
             read_brief(RUN_3), read_transcript(RUN_3)
         )
         self.assertEqual(result, CheckResult(
-            "C1", True, ("12 figures, all in tool results",),
+            "C1", True, ("11 figures, all in tool results",),
         ))
 
     def test_changed_figure_fails(self):
@@ -810,7 +813,8 @@ class TestCheckTableValues(unittest.TestCase):
         )
         self.assertEqual(self.check(brief, BANK_RATE_ONLY).details, (
             "2y: no data in tool results, but the brief shows 4.81, 7",
-            "2s10s: no data in tool results, but the brief shows 17",
+            "2s10s: no data in tool results, but the brief shows "
+            "17, 2026-12-18",
         ))
 
     def test_change_shown_without_a_baseline(self):
@@ -1447,11 +1451,17 @@ class TestCheckCommentary(unittest.TestCase):
     def test_eighty_words_pass(self):
         self.assertTrue(check_commentary(with_commentary("Flat. " * 80)).passed)
 
-    def test_figures(self):
+    def test_figures_not_in_the_tables(self):
         result = check_commentary(with_commentary(
-            "The 2y rose 7 bp to 4.81 on 2026-12-18."))
-        self.assertEqual(result.details,
-                         ("Commentary adds figures: 7, 4.81",))
+            "The 2y rose 8 bp to 4.82 on 2026-12-18."))
+        self.assertEqual(result.details, (
+            "Commentary adds figures not in the tables: 8, 4.82",))
+
+    def test_figures_from_the_tables_allowed(self):
+        # The prompt bans new figures; restating a table's own
+        # figures adds none. Compared as numbers: 7.0 is 7.
+        self.assertTrue(check_commentary(with_commentary(
+            "The 2y rose 7.0 bp to 4.81; 2s10s widened by 3.")).passed)
 
     def test_tenor_not_in_table(self):
         result = check_commentary(with_commentary(
@@ -1475,7 +1485,7 @@ class TestCheckCommentary(unittest.TestCase):
         text = "The 30y rose 5 bp across the curve. " + "Flat. " * 75
         self.assertEqual(check_commentary(with_commentary(text)).details, (
             "Commentary has 83 words; at most 80",
-            "Commentary adds figures: 5",
+            "Commentary adds figures not in the tables: 5",
             "Commentary names tenors not in Table 1: 30y",
             'Commentary overclaims: "across the curve"',
         ))
@@ -1595,3 +1605,112 @@ class TestCheckConsistency(unittest.TestCase):
             (f"{RUN_2_ID} vs {RUN_1_ID}: data-tool calls differ",
              f"{RUN_2_ID} vs {RUN_1_ID}: table figures differ: 2s10s change"),
         )
+
+
+class TestGraderFixes(unittest.TestCase):
+    """Fixes after the first full batch (26 Dec): F1 to F5, G2."""
+
+    # F1: Table 2 rows named in any of the forms the prompt allows.
+    def test_f1_plain_dated_rows_in_order(self):
+        self.assertEqual(parse_tables(read_brief(RUN_4))["spread"], {
+            "latest": "17", "latest_date": "2026-12-18",
+            "baseline": "14", "baseline_date": "2026-12-11",
+            "change": "3"})
+
+    def test_f1_latest_and_baseline_words_anywhere(self):
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW + (
+            "\n| Date | Spread |\n|---|---|\n"
+            "| Latest (2026-12-18) | 17 |\n"
+            "| BASELINE date: 2026-12-11 | 14 |\n"
+            "| Weekly change | 3 |\n")
+        self.assertEqual(parse_tables(brief)["spread"], {
+            "latest": "17", "latest_date": "2026-12-18",
+            "baseline": "14", "baseline_date": "2026-12-11",
+            "change": "3"})
+
+    def test_f1_words_without_dates(self):
+        # S5's form when Treasury had no data.
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW + (
+            "\n| Date | Spread |\n|---|---|\n"
+            "| Latest date | Unavailable |\n"
+            "| Baseline date | Unavailable |\n"
+            "| Weekly change | Unavailable |\n")
+        self.assertEqual(parse_tables(brief)["spread"],
+                         dict.fromkeys(["latest", "latest_date", "baseline",
+                                        "baseline_date", "change"]))
+
+    def test_f1_word_beats_order(self):
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW + (
+            "\n| Date | Spread |\n|---|---|\n"
+            "| Baseline 2026-12-11 | 14 |\n"
+            "| Latest 2026-12-18 | 17 |\n")
+        spread = parse_tables(brief)["spread"]
+        self.assertEqual((spread["latest"], spread["baseline"]), ("17", "14"))
+
+    def test_f1_rows_without_dates(self):
+        spread = parse_tables(read_brief(RUN_5))["spread"]
+        self.assertEqual(spread, {
+            "latest": None, "latest_date": "2026-12-18",
+            "baseline": None, "baseline_date": "2026-12-11",
+            "change": None})
+
+    def test_f1_third_dated_row_is_an_error(self):
+        brief = TABLE_1_HEADER + RUN_2_SONIA_ROW + (
+            "\n| Date | Spread |\n|---|---|\n"
+            "| 2026-12-18 | 17 |\n| 2026-12-11 | 14 |\n"
+            "| 2026-12-04 | 12 |\n")
+        with self.assertRaisesRegex(TableFormatError, "twice"):
+            parse_tables(brief)
+
+    def test_f1_run_4_passes_c2(self):
+        self.assertTrue(check_table_values(
+            read_brief(RUN_4), read_transcript(RUN_4)).passed)
+
+    # F2: dates written in words are not figures.
+    def test_f2_dates_in_words(self):
+        self.assertEqual(brief_figures(
+            "rose on 16\u201317 December, held on 18 Dec, fell on "
+            "December 17, eased by the 17th and 18th, in December 2026"),
+            [])
+
+    def test_f2_run_6_figures(self):
+        self.assertNotIn("17", brief_figures(brief_body(read_brief(RUN_6))))
+
+    def test_f2_no_month_name_no_removal(self):
+        self.assertEqual(brief_figures("may 5 rows"), ["5"])
+
+    # F3: "N days" is a duration, not a figure.
+    def test_f3_durations(self):
+        self.assertEqual(brief_figures(
+            "on or before 7 days earlier; a lag of 1 to 2 business days"),
+            [])
+
+    # F4: numbers quoted from a failed tool's error message.
+    def test_f4_error_message_numbers_traced(self):
+        self.assertTrue(check_figures_traced(
+            read_brief(RUN_5), read_transcript(RUN_5)).passed)
+
+    def test_f4_only_failed_results_messages(self):
+        transcript = run_with("2026-12-18", ("get_boe_series", {
+            "ok": True, "observations": [], "message": "HTTP 503"}))
+        self.assertEqual(
+            check_figures_traced("Got 503.", transcript).details,
+            ("Not in any tool result: 503",))
+
+    def test_f2_f3_run_6_c1_passes(self):
+        self.assertTrue(check_figures_traced(
+            read_brief(RUN_6), read_transcript(RUN_6)).passed)
+
+    # G2: a row with no data must not show dates either.
+    def test_g2_spread_dates_without_data(self):
+        self.assertIn(
+            "2s10s: no data in tool results, but the brief shows "
+            "2026-12-18, 2026-12-11",
+            check_table_values(read_brief(RUN_5),
+                               read_transcript(RUN_5)).details)
+
+    def test_g2_level_baseline_date_without_data(self):
+        self.assertIn(
+            "10y: no data in tool results, but the brief shows 2026-12-11",
+            check_table_values(read_brief(RUN_6),
+                               read_transcript(RUN_6)).details)

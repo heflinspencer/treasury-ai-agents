@@ -52,6 +52,9 @@ checks' tests in `tests/test_eval_checks.py`.
 | 20261220T172506Z | First live run: `%` suffixes, no Attribution section |
 | 20261220T173811Z | Second live run: Attribution section; commentary overclaims ("rose across the curve") |
 | 20261225T002134Z | First run through `evaluate.py` (batch 20261225T002134Z, commit `cadf5f8`): the BoE lag has caught up (both UK series end on 18 Dec), tables headed "**Table 1**" and "**Table 2: ...**" |
+| 20261226T230433Z | Full batch 20261226T230411Z (commit `0e3d31e`), S1: Table 2 rows as plain dates, without "(latest)"/"(baseline)" |
+| 20261226T230611Z | Same batch, S4 (Treasury fetch always fails): Table 2 rows "Latest (2026-12-18)" with no data; Data gaps quote "HTTP 503 for month 202612" |
+| 20261226T230922Z | Same batch, S9 (no 10y in the feed): 10y row shows a baseline date with no data; commentary says "the 17th and 18th" |
 
 The data in them is public: Bank of England IADB (Open
 Government Licence v3.0, statements above) and US Treasury.
