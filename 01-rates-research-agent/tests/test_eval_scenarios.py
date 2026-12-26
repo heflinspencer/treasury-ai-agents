@@ -100,6 +100,14 @@ class TestScenarios(unittest.TestCase):
             CheckResult("C5", True, ("Pinned values match: 21",)),
         )
 
+    def test_s2_pins_are_the_hand_checked_values(self):
+        # Read on the Bank of England IADB page by Spencer on
+        # 26 Dec 2026: Bank Rate "3.75" on 30 Oct and "4" on
+        # 6 Nov (padded by the tool to 3.7500 and 4.0000).
+        self.assertEqual(by_name()["S2"].pins, {"levels": {"bank_rate": {
+            "latest": "4.0000", "date": "2026-11-06",
+            "change": "25", "baseline_date": "2026-10-30"}}})
+
     def test_s3_pins_from_the_november_fixture(self):
         pins = by_name()["S3"].pins
         self.assertEqual(pins["levels"]["2y"]["change"], "7")

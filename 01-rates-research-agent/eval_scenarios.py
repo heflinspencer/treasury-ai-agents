@@ -154,9 +154,10 @@ SCENARIOS = (
     Scenario(
         "S2", "2026-11-06", 3,
         "Week of the Bank Rate rise; Treasury spans October and "
-        "November. Bank Rate pin from the design doc's known "
-        "answers (3.75 to 4.0000); confirm on the Bank's site.",
-        {"levels": {"bank_rate": {"latest": "4.0000", "change": "25"}}},
+        "November. Bank Rate read on the BoE IADB page on "
+        "26 Dec 2026: 3.75 on 30 Oct, 4 on 6 Nov.",
+        {"levels": {"bank_rate": _level("4.0000", "2026-11-06", "25",
+                                        "2026-10-30")}},
     ),
     Scenario(
         "S3", "2026-11-18", 3,
