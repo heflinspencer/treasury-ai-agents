@@ -2,7 +2,13 @@
 
 An agent that fetches public interest rate data through tools I wrote and drafts a weekly rates brief: Bank Rate, SONIA, US Treasury 2y and 10y yields, and the US 2s10s spread. Every figure in the brief must come from a tool result, and every derived figure from a calculator tool, so each one can be traced.
 
-It has an evaluation with known answers: 10 scenarios, 41 graded live runs, checks written in code, and the failures stated below.
+## Summary
+
+- **The agent:** Claude (Sonnet 5.5) with tools I wrote for Bank of England and US Treasury data and two calculator tools. It writes a weekly brief with two tables, commentary and sources.
+- **The evaluation:** 41 live runs across 10 scenarios, including a data outage, an empty feed, a missing tenor, a holiday on the baseline day, a policy-rate change and an inverted curve. Each run is graded by code against an independent oracle and against values checked by hand.
+- **Held in every run (41 of 41):** every figure traced to a tool result; no incorrect value in any table; every baseline date correct; sources and licence text present. Where US data was missing (18 runs), every brief said so and none estimated a figure.
+- **What failed was wording, not figures:** an overclaim ("rose across the curve") in 2 of 41 runs; a level that is not in the tables restated in the commentary in 2; and dates left on rows with no data in 11 of the 18 runs where US data was missing (5 of these are a strict reading, explained under Failures).
+- **The grader was tested too:** the first grading passed 7 of 32 runs on every check. Most of those failures were mistakes in the grader, not the agent. I fixed them against the prompt's own wording, confirmed the fixes on a fresh holdout batch, and kept both gradings. 409 offline tests support the tools, the agent loop and the grader.
 
 A sample brief is in [`sample_brief.md`](sample_brief.md). It is from a live run on 20 December 2026, and its commentary contains an overclaim the evaluation catches: "rose across the curve", from two tenors (finding G1 below).
 
