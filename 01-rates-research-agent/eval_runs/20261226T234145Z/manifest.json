@@ -1,0 +1,100 @@
+{
+  "batch_id": "20261226T234145Z",
+  "model": "claude-sonnet-5-5",
+  "commit": "f156041",
+  "dirty": false,
+  "started_at": "2026-12-26T23:41:45+00:00",
+  "finished_at": "2026-12-26T23:43:14+00:00",
+  "runs": [
+    {
+      "scenario": "S1",
+      "repeat": 1,
+      "run_id": "20261226T234145Z",
+      "brief": "S1/2026-12-18_20261226T234145Z.md",
+      "transcript": "S1/2026-12-18_20261226T234145Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S1",
+      "repeat": 2,
+      "run_id": "20261226T234157Z",
+      "brief": "S1/2026-12-18_20261226T234157Z.md",
+      "transcript": "S1/2026-12-18_20261226T234157Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S1",
+      "repeat": 3,
+      "run_id": "20261226T234207Z",
+      "brief": "S1/2026-12-18_20261226T234207Z.md",
+      "transcript": "S1/2026-12-18_20261226T234207Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S4",
+      "repeat": 1,
+      "run_id": "20261226T234217Z",
+      "brief": "S4/2026-12-18_20261226T234217Z.md",
+      "transcript": "S4/2026-12-18_20261226T234217Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S4",
+      "repeat": 2,
+      "run_id": "20261226T234225Z",
+      "brief": "S4/2026-12-18_20261226T234225Z.md",
+      "transcript": "S4/2026-12-18_20261226T234225Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S4",
+      "repeat": 3,
+      "run_id": "20261226T234235Z",
+      "brief": "S4/2026-12-18_20261226T234235Z.md",
+      "transcript": "S4/2026-12-18_20261226T234235Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S9",
+      "repeat": 1,
+      "run_id": "20261226T234243Z",
+      "brief": "S9/2026-12-18_20261226T234243Z.md",
+      "transcript": "S9/2026-12-18_20261226T234243Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S9",
+      "repeat": 2,
+      "run_id": "20261226T234253Z",
+      "brief": "S9/2026-12-18_20261226T234253Z.md",
+      "transcript": "S9/2026-12-18_20261226T234253Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S9",
+      "repeat": 3,
+      "run_id": "20261226T234303Z",
+      "brief": "S9/2026-12-18_20261226T234303Z.md",
+      "transcript": "S9/2026-12-18_20261226T234303Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    }
+  ]
+}

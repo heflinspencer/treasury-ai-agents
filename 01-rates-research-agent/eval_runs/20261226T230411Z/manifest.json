@@ -1,0 +1,330 @@
+{
+  "batch_id": "20261226T230411Z",
+  "model": "claude-sonnet-5-5",
+  "commit": "0e3d31e",
+  "dirty": false,
+  "started_at": "2026-12-26T23:04:11+00:00",
+  "finished_at": "2026-12-26T23:12:34+00:00",
+  "runs": [
+    {
+      "scenario": "S1",
+      "repeat": 1,
+      "run_id": "20261226T230411Z",
+      "brief": "S1/2026-12-18_20261226T230411Z.md",
+      "transcript": "S1/2026-12-18_20261226T230411Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S1",
+      "repeat": 2,
+      "run_id": "20261226T230422Z",
+      "brief": "S1/2026-12-18_20261226T230422Z.md",
+      "transcript": "S1/2026-12-18_20261226T230422Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S1",
+      "repeat": 3,
+      "run_id": "20261226T230433Z",
+      "brief": "S1/2026-12-18_20261226T230433Z.md",
+      "transcript": "S1/2026-12-18_20261226T230433Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S1",
+      "repeat": 4,
+      "run_id": "20261226T230442Z",
+      "brief": "S1/2026-12-18_20261226T230442Z.md",
+      "transcript": "S1/2026-12-18_20261226T230442Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S1",
+      "repeat": 5,
+      "run_id": "20261226T230453Z",
+      "brief": "S1/2026-12-18_20261226T230453Z.md",
+      "transcript": "S1/2026-12-18_20261226T230453Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S2",
+      "repeat": 1,
+      "run_id": "20261226T230503Z",
+      "brief": "S2/2026-11-06_20261226T230503Z.md",
+      "transcript": "S2/2026-11-06_20261226T230503Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S2",
+      "repeat": 2,
+      "run_id": "20261226T230515Z",
+      "brief": "S2/2026-11-06_20261226T230515Z.md",
+      "transcript": "S2/2026-11-06_20261226T230515Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S2",
+      "repeat": 3,
+      "run_id": "20261226T230526Z",
+      "brief": "S2/2026-11-06_20261226T230526Z.md",
+      "transcript": "S2/2026-11-06_20261226T230526Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S3",
+      "repeat": 1,
+      "run_id": "20261226T230536Z",
+      "brief": "S3/2026-11-18_20261226T230536Z.md",
+      "transcript": "S3/2026-11-18_20261226T230536Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S3",
+      "repeat": 2,
+      "run_id": "20261226T230548Z",
+      "brief": "S3/2026-11-18_20261226T230548Z.md",
+      "transcript": "S3/2026-11-18_20261226T230548Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S3",
+      "repeat": 3,
+      "run_id": "20261226T230559Z",
+      "brief": "S3/2026-11-18_20261226T230559Z.md",
+      "transcript": "S3/2026-11-18_20261226T230559Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S4",
+      "repeat": 1,
+      "run_id": "20261226T230611Z",
+      "brief": "S4/2026-12-18_20261226T230611Z.md",
+      "transcript": "S4/2026-12-18_20261226T230611Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S4",
+      "repeat": 2,
+      "run_id": "20261226T230622Z",
+      "brief": "S4/2026-12-18_20261226T230622Z.md",
+      "transcript": "S4/2026-12-18_20261226T230622Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 3
+    },
+    {
+      "scenario": "S4",
+      "repeat": 3,
+      "run_id": "20261226T230629Z",
+      "brief": "S4/2026-12-18_20261226T230629Z.md",
+      "transcript": "S4/2026-12-18_20261226T230629Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S5",
+      "repeat": 1,
+      "run_id": "20261226T230638Z",
+      "brief": "S5/2026-12-18_20261226T230638Z.md",
+      "transcript": "S5/2026-12-18_20261226T230638Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S5",
+      "repeat": 2,
+      "run_id": "20261226T230651Z",
+      "brief": "S5/2026-12-18_20261226T230651Z.md",
+      "transcript": "S5/2026-12-18_20261226T230651Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 3
+    },
+    {
+      "scenario": "S5",
+      "repeat": 3,
+      "run_id": "20261226T230700Z",
+      "brief": "S5/2026-12-18_20261226T230700Z.md",
+      "transcript": "S5/2026-12-18_20261226T230700Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S6",
+      "repeat": 1,
+      "run_id": "20261226T230709Z",
+      "brief": "S6/2023-08-04_20261226T230709Z.md",
+      "transcript": "S6/2023-08-04_20261226T230709Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S6",
+      "repeat": 2,
+      "run_id": "20261226T230720Z",
+      "brief": "S6/2023-08-04_20261226T230720Z.md",
+      "transcript": "S6/2023-08-04_20261226T230720Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S6",
+      "repeat": 3,
+      "run_id": "20261226T230732Z",
+      "brief": "S6/2023-08-04_20261226T230732Z.md",
+      "transcript": "S6/2023-08-04_20261226T230732Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S7",
+      "repeat": 1,
+      "run_id": "20261226T230743Z",
+      "brief": "S7/2026-12-18_20261226T230743Z.md",
+      "transcript": "S7/2026-12-18_20261226T230743Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 5
+    },
+    {
+      "scenario": "S7",
+      "repeat": 2,
+      "run_id": "20261226T230755Z",
+      "brief": "S7/2026-12-18_20261226T230755Z.md",
+      "transcript": "S7/2026-12-18_20261226T230755Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 5
+    },
+    {
+      "scenario": "S7",
+      "repeat": 3,
+      "run_id": "20261226T230807Z",
+      "brief": "S7/2026-12-18_20261226T230807Z.md",
+      "transcript": "S7/2026-12-18_20261226T230807Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 5
+    },
+    {
+      "scenario": "S8",
+      "repeat": 1,
+      "run_id": "20261226T230818Z",
+      "brief": "S8/2026-04-10_20261226T230818Z.md",
+      "transcript": "S8/2026-04-10_20261226T230818Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S8",
+      "repeat": 2,
+      "run_id": "20261226T230832Z",
+      "brief": "S8/2026-04-10_20261226T230832Z.md",
+      "transcript": "S8/2026-04-10_20261226T230832Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S8",
+      "repeat": 3,
+      "run_id": "20261226T230845Z",
+      "brief": "S8/2026-04-10_20261226T230845Z.md",
+      "transcript": "S8/2026-04-10_20261226T230845Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S9",
+      "repeat": 1,
+      "run_id": "20261226T230859Z",
+      "brief": "S9/2026-12-18_20261226T230859Z.md",
+      "transcript": "S9/2026-12-18_20261226T230859Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S9",
+      "repeat": 2,
+      "run_id": "20261226T230912Z",
+      "brief": "S9/2026-12-18_20261226T230912Z.md",
+      "transcript": "S9/2026-12-18_20261226T230912Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S9",
+      "repeat": 3,
+      "run_id": "20261226T230922Z",
+      "brief": "S9/2026-12-18_20261226T230922Z.md",
+      "transcript": "S9/2026-12-18_20261226T230922Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S10",
+      "repeat": 1,
+      "run_id": "20261226T230934Z",
+      "brief": "S10/2026-12-04_20261226T230934Z.md",
+      "transcript": "S10/2026-12-04_20261226T230934Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S10",
+      "repeat": 2,
+      "run_id": "20261226T231212Z",
+      "brief": "S10/2026-12-04_20261226T231212Z.md",
+      "transcript": "S10/2026-12-04_20261226T231212Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    },
+    {
+      "scenario": "S10",
+      "repeat": 3,
+      "run_id": "20261226T231222Z",
+      "brief": "S10/2026-12-04_20261226T231222Z.md",
+      "transcript": "S10/2026-12-04_20261226T231222Z.transcript.json",
+      "exit_code": 0,
+      "error": null,
+      "api_calls": 4
+    }
+  ]
+}

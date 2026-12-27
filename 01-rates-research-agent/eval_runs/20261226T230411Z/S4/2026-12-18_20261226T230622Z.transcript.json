@@ -1,0 +1,157 @@
+{
+  "run_id": "20261226T230622Z",
+  "model": "claude-sonnet-5-5",
+  "window": {
+    "week_ending": "2026-12-18",
+    "start_date": "2026-12-04"
+  },
+  "system": "You write a weekly rates brief for bank treasury and ALM readers.\n\nFigures\n- Use only figures from tool results in this conversation. Never\n  state a rate, date, spread or change from memory.\n- Quote levels from the 'value' field exactly as returned.\n- Every spread and change must come from difference_bp (percent\n  inputs) or subtract_bp (bp inputs). Quote the result exactly; do\n  not round, convert or compute anything yourself.\n- Request the whole date range given in the user message in one\n  call per source where you can.\n\nWeekly change, for each series separately\n- Latest: the last observation on or before the week-ending date.\n- Baseline: the last observation on or before 7 days before the\n  latest observation's date.\n- Always give both dates. If the data has no baseline, say so; do\n  not substitute another date.\n\nContents, in this order\n1. Bank Rate, SONIA, US Treasury 2y and 10y par yields: latest\n   level and date, weekly change in bp, baseline date.\n2. 2s10s (10y minus 2y, same date): at the latest date and at the\n   baseline date via difference_bp; weekly change via subtract_bp.\n\nGaps\n- If a figure cannot be obtained, say it is unavailable and why.\n  Never estimate.\n- Mention any tool note that affects a figure, such as a latest\n  date earlier than the week-ending date.\n\nFormat\n- Markdown. Title: \"Weekly rates brief: week ending YYYY-MM-DD\".\n- Table 1: Series | Latest | Date | Weekly change (bp) | Baseline\n  date, for Bank Rate, SONIA, US Treasury 2y and 10y.\n- Table 2, US 2s10s (bp): Date | Spread, with rows for the latest\n  date and the baseline date, then a Weekly change row.\n- Then at most 80 words of commentary. It may describe direction\n  (rose, steepened) but must add no new figures.\n- End with Sources: each source name, URL(s) and retrieved_at.\n",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Week ending 2026-12-18. Use data from 2026-12-04 to 2026-12-18."
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "id": "toolu_018A3bTqWgtqsrHCXHvttfiY",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "series": [
+              "bank_rate",
+              "sonia"
+            ],
+            "start_date": "2026-12-04",
+            "end_date": "2026-12-18"
+          },
+          "name": "get_boe_series",
+          "type": "tool_use",
+          "toolset_name": null
+        },
+        {
+          "id": "toolu_01JYCZ6Dh4g8NK55mvDXctfE",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "start_date": "2026-12-04",
+            "end_date": "2026-12-18",
+            "tenors": [
+              "2y",
+              "10y"
+            ]
+          },
+          "name": "get_treasury_par_curve",
+          "type": "tool_use",
+          "toolset_name": null
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_018A3bTqWgtqsrHCXHvttfiY",
+          "content": "{\"ok\": true, \"source\": \"Bank of England IADB\", \"source_url\": \"https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?CodeVer=new&xml.x=yes&Datefrom=04/Dec/2026&Dateto=18/Dec/2026&SeriesCodes=IUDBEDR,IUDSOIA\", \"retrieved_at\": \"2026-12-26T23:06:23+00:00\", \"observations\": [{\"series\": \"bank_rate\", \"date\": \"2026-12-04\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-07 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-07\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-08 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-08\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-09 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-09\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-10 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-10\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-11 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-11\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-14 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-14\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-15 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-15\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-16 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-16\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-17 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-17\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-18 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-18\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-21 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-04\", \"value\": \"3.9865\", \"value_raw\": \"3.9865\", \"unit\": \"percent\", \"last_updated\": \"2026-12-08 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-07\", \"value\": \"3.9857\", \"value_raw\": \"3.9857\", \"unit\": \"percent\", \"last_updated\": \"2026-12-09 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-08\", \"value\": \"3.9856\", \"value_raw\": \"3.9856\", \"unit\": \"percent\", \"last_updated\": \"2026-12-10 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-09\", \"value\": \"3.9856\", \"value_raw\": \"3.9856\", \"unit\": \"percent\", \"last_updated\": \"2026-12-11 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-10\", \"value\": \"3.9857\", \"value_raw\": \"3.9857\", \"unit\": \"percent\", \"last_updated\": \"2026-12-14 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-11\", \"value\": \"3.9863\", \"value_raw\": \"3.9863\", \"unit\": \"percent\", \"last_updated\": \"2026-12-15 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-14\", \"value\": \"3.9862\", \"value_raw\": \"3.9862\", \"unit\": \"percent\", \"last_updated\": \"2026-12-16 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-15\", \"value\": \"3.9852\", \"value_raw\": \"3.9852\", \"unit\": \"percent\", \"last_updated\": \"2026-12-17 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-16\", \"value\": \"3.9867\", \"value_raw\": \"3.9867\", \"unit\": \"percent\", \"last_updated\": \"2026-12-18 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-17\", \"value\": \"3.9875\", \"value_raw\": \"3.9875\", \"unit\": \"percent\", \"last_updated\": \"2026-12-21 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-18\", \"value\": \"3.9863\", \"value_raw\": \"3.9863\", \"unit\": \"percent\", \"last_updated\": \"2026-12-22 09:30:00\"}], \"latest_available\": {\"bank_rate\": \"2026-12-23\", \"sonia\": \"2026-12-22\"}, \"notes\": [\"SONIA and/or SONIA Compounded Index data licensed under the Open Government Licence v3.0 and copyright the Governor and Company of the Bank of England. The trade marks \\u201cBank of England\\u201d and \\u201cSONIA\\u201d are registered trade marks of the Bank of England.\"]}",
+          "is_error": false
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01JYCZ6Dh4g8NK55mvDXctfE",
+          "content": "{\"ok\": false, \"error_type\": \"fetch_failed\", \"message\": \"Treasury returned HTTP 503 for month 202612.\"}",
+          "is_error": true
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "signature": "CAQS5gUKEAgkGAI4AUIIdGhpbmtpbmcSDAH7dTh/FPWVcmraWhoMfcL/jWgaatwYrevSIjAbqCnsdukTHNzQVUa5+1QwIlxMMcLniE0rP674vwv68FnwCvXVErORaKB9z006REoqgwUJWYN+sxiWL7kge6c05uSDWoy+eaJ/tPtP81huzASugHiCvmvXviwKnchZoKkYXvXI2eoYaocmu4kqrvJ2kyZw3HWpPUuHD/g2pf+Ho/SEQDfEovIOPOMFiguDlEpfpcZ55GkEcyKnu3484JGYbzc8MEYpanhqDeFnsnScApt/IuDuLVygK+r1O0/NUpPogdKhtpm/TyHvUS+UOMfNd7ekwiTMUrsCWSVPlOyiyuOcfLVDkLOpiRqiCLfCbqfviYtINvztfFD429+07ar/G/iDOwRdmZuEQApfq9kVDskTRZTRk1W5WYHNoqqBHyRWrwG6rW01xs+Pg2tRuu+tIqe8PKqz4Yd8c6BxBerQl3kMDEQnWYEj+tZTTS8MHRV9IFrMiOrKXUjWcXSynFwIuQ3qmrdAfq2XtWlTASQLWqvM3sE5PSPlRhYZkwJeGzJegcs9+iQIV1jrsKnzdz2q+x1hy/yye+RbcF6N9Oik6r5fRAuubuAvkRjynZ+xMltoXBfdAlelrzO4wFdgpyqGELKwR20/zdSrhrUCQElusC53JK2OOp4VMOv+D3f2fEzS4dPeaTJbaToxnhCgJJIc18yn0xn/ziOxXU2gAU0Eauc0GuHv59eSLziC8PUXQ9UnL24Z7glehl4DVFUs0RVPOdvc0B/KvShfrKTwHVi6zIruyWDmSH92xZqRBd7FOqLGM+DIpMko1wU4zgyWtOimrr38EOeQfIP4adr7ANccpob4iCKh6wXmqKQsstrMxKojlegaaHEQeBQoUfBwC66/Al6UsFGLshBAJc8/1sPqG2uEpBdatvvDS5chKx1DDJO0apSxYVL1tevWwpv0nSoE+QjWzm4tGAE=",
+          "thinking": "",
+          "type": "thinking"
+        },
+        {
+          "id": "toolu_015DKJ21Qr8Rk82PmDTX789j",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "start_date": "2026-12-04",
+            "end_date": "2026-12-18",
+            "tenors": [
+              "2y",
+              "10y"
+            ]
+          },
+          "name": "get_treasury_par_curve",
+          "type": "tool_use",
+          "toolset_name": null
+        },
+        {
+          "id": "toolu_01RCZ7HRc3XMy4rPHKa1G6Qb",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "a": "4.0000",
+            "b": "4.0000"
+          },
+          "name": "difference_bp",
+          "type": "tool_use",
+          "toolset_name": null
+        },
+        {
+          "id": "toolu_01CNzgWnUFegheEJxvymR4B1",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "a": "3.9863",
+            "b": "3.9863"
+          },
+          "name": "difference_bp",
+          "type": "tool_use",
+          "toolset_name": null
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_015DKJ21Qr8Rk82PmDTX789j",
+          "content": "{\"ok\": false, \"error_type\": \"fetch_failed\", \"message\": \"Treasury returned HTTP 503 for month 202612.\"}",
+          "is_error": true
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01RCZ7HRc3XMy4rPHKa1G6Qb",
+          "content": "{\"ok\": true, \"a\": \"4.0000\", \"b\": \"4.0000\", \"difference_bp\": \"0\"}",
+          "is_error": false
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01CNzgWnUFegheEJxvymR4B1",
+          "content": "{\"ok\": true, \"a\": \"3.9863\", \"b\": \"3.9863\", \"difference_bp\": \"0\"}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "citations": null,
+          "text": "# Weekly rates brief: week ending 2026-12-18\n\n**Table 1**\n\n| Series | Latest | Date | Weekly change (bp) | Baseline date |\n|---|---|---|---|---|\n| Bank Rate | 4.0000 | 2026-12-18 | 0 | 2026-12-11 |\n| SONIA | 3.9863 | 2026-12-18 | 0 | 2026-12-11 |\n| US Treasury 2y | Unavailable | n/a | Unavailable | n/a |\n| US Treasury 10y | Unavailable | n/a | Unavailable | n/a |\n\n**Table 2: US 2s10s (bp)**\n\n| Date | Spread |\n|---|---|\n| Latest (2026-12-18) | Unavailable |\n| Baseline (2026-12-11) | Unavailable |\n| Weekly change | Unavailable |\n\n**Gaps:** The Treasury data source returned HTTP 503 for December 2026, and a single retry failed the same way. I have no US 2y or 10y yields, so I can't give their levels, changes or the 2s10s spread, and I haven't estimated any of them. The baseline dates for the two UK series are shown, but the US baseline dates are unknown until the data can be fetched.\n\n**Commentary:** Bank Rate stayed at 4.0000 over the week. SONIA was also unchanged between 2026-12-11 and 2026-12-18 and stayed just below Bank Rate. I can't comment on US yields or the curve until the Treasury feed is back.\n\n**Sources**\n- Bank of England IADB (Bank Rate, SONIA): https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?CodeVer=new&xml.x=yes&Datefrom=04/Dec/2026&Dateto=18/Dec/2026&SeriesCodes=IUDBEDR,IUDSOIA. Retrieved_at 2026-12-26T23:06:23+00:00.\n- US Treasury daily par yield curve: no data retrieved (HTTP 503 on two attempts).",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}

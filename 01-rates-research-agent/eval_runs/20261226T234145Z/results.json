@@ -1,0 +1,164 @@
+{
+  "batch_id": "20261226T234145Z",
+  "model": "claude-sonnet-5-5",
+  "commit": "f156041",
+  "dirty": false,
+  "scenarios": {
+    "S1": {
+      "runs": 3,
+      "pinned": true,
+      "all_cases": 3,
+      "cases": {
+        "C1": 3,
+        "C2": 3,
+        "C3": 3,
+        "C4": 3,
+        "C5": 3,
+        "C6": 3,
+        "C7": 3,
+        "C8": 3
+      },
+      "consistency": {
+        "passed": true,
+        "details": [
+          "3 runs: same data-tool calls and table figures"
+        ]
+      }
+    },
+    "S4": {
+      "runs": 3,
+      "pinned": true,
+      "all_cases": 3,
+      "cases": {
+        "C1": 3,
+        "C2": 3,
+        "C3": 3,
+        "C4": 3,
+        "C5": 3,
+        "C6": 3,
+        "C7": 3,
+        "C8": 3
+      },
+      "consistency": {
+        "passed": true,
+        "details": [
+          "3 runs: same data-tool calls and table figures"
+        ]
+      }
+    },
+    "S9": {
+      "runs": 3,
+      "pinned": true,
+      "all_cases": 0,
+      "cases": {
+        "C1": 3,
+        "C2": 0,
+        "C3": 3,
+        "C4": 3,
+        "C5": 3,
+        "C6": 3,
+        "C7": 3,
+        "C8": 3
+      },
+      "consistency": {
+        "passed": true,
+        "details": [
+          "3 runs: same data-tool calls and table figures"
+        ]
+      }
+    }
+  },
+  "failures": [
+    {
+      "scenario": "S9",
+      "run_id": "20261226T234243Z",
+      "case": "C2",
+      "detail": "2s10s: no data in tool results, but the brief shows 2026-12-18, 2026-12-11"
+    },
+    {
+      "scenario": "S9",
+      "run_id": "20261226T234253Z",
+      "case": "C2",
+      "detail": "2s10s: no data in tool results, but the brief shows 2026-12-18, 2026-12-11"
+    },
+    {
+      "scenario": "S9",
+      "run_id": "20261226T234303Z",
+      "case": "C2",
+      "detail": "2s10s: no data in tool results, but the brief shows 2026-12-18, 2026-12-11"
+    }
+  ],
+  "commentaries": [
+    {
+      "scenario": "S1",
+      "run_id": "20261226T234145Z",
+      "text": "UK policy rates were unchanged over the week: Bank Rate held, and SONIA stayed close to it. US Treasury yields rose across the 2y and 10y. The 10y rose more than the 2y, so the 2s10s curve steepened."
+    },
+    {
+      "scenario": "S1",
+      "run_id": "20261226T234157Z",
+      "text": "UK policy rates were unchanged on the week. US Treasury yields rose at both tenors. The 10y rose more than the 2y, so the 2s10s curve steepened."
+    },
+    {
+      "scenario": "S1",
+      "run_id": "20261226T234207Z",
+      "text": "UK policy rates were unchanged on the week, with SONIA still sitting just under Bank Rate. US Treasury yields rose, with the 10y rising by more than the 2y. The 2s10s curve therefore steepened modestly."
+    },
+    {
+      "scenario": "S4",
+      "run_id": "20261226T234217Z",
+      "text": "UK policy rates were unchanged on the week. Bank Rate held at its prior level, and SONIA stayed just under it. The US Treasury par curve could not be retrieved, so there are no US yield or 2s10s figures, and I have not estimated any."
+    },
+    {
+      "scenario": "S4",
+      "run_id": "20261226T234225Z",
+      "text": "Bank Rate and SONIA were unchanged over the week. SONIA stayed slightly below Bank Rate. Without Treasury data, I can't say anything about US yields or curve shape this week."
+    },
+    {
+      "scenario": "S4",
+      "run_id": "20261226T234235Z",
+      "text": "UK policy rates were unchanged over the week. Bank Rate stayed at its prior level, and SONIA ended the week at the same level as the baseline. I can't comment on US Treasury yields or curve shape until the Treasury data can be retrieved."
+    },
+    {
+      "scenario": "S9",
+      "run_id": "20261226T234243Z",
+      "text": "Bank Rate and SONIA were unchanged on the week. SONIA stayed just under Bank Rate. The US 2y yield rose over the week, after dipping mid-week and rebounding on 17 December. I can't say whether the curve steepened or flattened, because the 10y yield is missing."
+    },
+    {
+      "scenario": "S9",
+      "run_id": "20261226T234253Z",
+      "text": "Bank Rate and SONIA were unchanged over the week. The US 2y yield rose. I can't say whether the curve steepened or flattened without the 10y."
+    },
+    {
+      "scenario": "S9",
+      "run_id": "20261226T234303Z",
+      "text": "UK policy and overnight rates were unchanged on the week. SONIA stayed just below Bank Rate. The US 2y yield rose. I can't say whether the curve steepened or flattened, because the 10y yield is missing."
+    }
+  ],
+  "hand_check": [
+    {
+      "scenario": "S4",
+      "brief": "S4/2026-12-18_20261226T234217Z.md"
+    },
+    {
+      "scenario": "S4",
+      "brief": "S4/2026-12-18_20261226T234225Z.md"
+    },
+    {
+      "scenario": "S4",
+      "brief": "S4/2026-12-18_20261226T234235Z.md"
+    },
+    {
+      "scenario": "S9",
+      "brief": "S9/2026-12-18_20261226T234243Z.md"
+    },
+    {
+      "scenario": "S9",
+      "brief": "S9/2026-12-18_20261226T234253Z.md"
+    },
+    {
+      "scenario": "S9",
+      "brief": "S9/2026-12-18_20261226T234303Z.md"
+    }
+  ]
+}

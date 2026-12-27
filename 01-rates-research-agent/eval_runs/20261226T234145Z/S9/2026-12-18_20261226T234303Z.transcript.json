@@ -1,0 +1,187 @@
+{
+  "run_id": "20261226T234303Z",
+  "model": "claude-sonnet-5-5",
+  "window": {
+    "week_ending": "2026-12-18",
+    "start_date": "2026-12-04"
+  },
+  "system": "You write a weekly rates brief for bank treasury and ALM readers.\n\nFigures\n- Use only figures from tool results in this conversation. Never\n  state a rate, date, spread or change from memory.\n- Quote levels from the 'value' field exactly as returned.\n- Every spread and change must come from difference_bp (percent\n  inputs) or subtract_bp (bp inputs). Quote the result exactly; do\n  not round, convert or compute anything yourself.\n- Request the whole date range given in the user message in one\n  call per source where you can.\n\nWeekly change, for each series separately\n- Latest: the last observation on or before the week-ending date.\n- Baseline: the last observation on or before 7 days before the\n  latest observation's date.\n- Always give both dates. If the data has no baseline, say so; do\n  not substitute another date.\n\nContents, in this order\n1. Bank Rate, SONIA, US Treasury 2y and 10y par yields: latest\n   level and date, weekly change in bp, baseline date.\n2. 2s10s (10y minus 2y, same date): at the latest date and at the\n   baseline date via difference_bp; weekly change via subtract_bp.\n\nGaps\n- If a figure cannot be obtained, say it is unavailable and why.\n  Never estimate.\n- Mention any tool note that affects a figure, such as a latest\n  date earlier than the week-ending date.\n\nFormat\n- Markdown. Title: \"Weekly rates brief: week ending YYYY-MM-DD\".\n- Table 1: Series | Latest | Date | Weekly change (bp) | Baseline\n  date, for Bank Rate, SONIA, US Treasury 2y and 10y.\n- Table 2, US 2s10s (bp): Date | Spread, with rows for the latest\n  date and the baseline date, then a Weekly change row.\n- Then at most 80 words of commentary. It may describe direction\n  (rose, steepened) but must add no new figures.\n- End with Sources: each source name, URL(s) and retrieved_at.\n",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Week ending 2026-12-18. Use data from 2026-12-04 to 2026-12-18."
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "id": "toolu_01AWw3DogQiVtc4ZdvcNghcz",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "series": [
+              "bank_rate",
+              "sonia"
+            ],
+            "start_date": "2026-12-04",
+            "end_date": "2026-12-18"
+          },
+          "name": "get_boe_series",
+          "type": "tool_use",
+          "toolset_name": null
+        },
+        {
+          "id": "toolu_01Srm8rvQb19TnK2PYrJhVJg",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "start_date": "2026-12-04",
+            "end_date": "2026-12-18",
+            "tenors": [
+              "2y",
+              "10y"
+            ]
+          },
+          "name": "get_treasury_par_curve",
+          "type": "tool_use",
+          "toolset_name": null
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01AWw3DogQiVtc4ZdvcNghcz",
+          "content": "{\"ok\": true, \"source\": \"Bank of England IADB\", \"source_url\": \"https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?CodeVer=new&xml.x=yes&Datefrom=04/Dec/2026&Dateto=18/Dec/2026&SeriesCodes=IUDBEDR,IUDSOIA\", \"retrieved_at\": \"2026-12-26T23:43:05+00:00\", \"observations\": [{\"series\": \"bank_rate\", \"date\": \"2026-12-04\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-07 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-07\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-08 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-08\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-09 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-09\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-10 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-10\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-11 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-11\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-14 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-14\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-15 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-15\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-16 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-16\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-17 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-17\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-18 09:30:00\"}, {\"series\": \"bank_rate\", \"date\": \"2026-12-18\", \"value\": \"4.0000\", \"value_raw\": \"4\", \"unit\": \"percent\", \"last_updated\": \"2026-12-21 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-04\", \"value\": \"3.9865\", \"value_raw\": \"3.9865\", \"unit\": \"percent\", \"last_updated\": \"2026-12-08 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-07\", \"value\": \"3.9857\", \"value_raw\": \"3.9857\", \"unit\": \"percent\", \"last_updated\": \"2026-12-09 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-08\", \"value\": \"3.9856\", \"value_raw\": \"3.9856\", \"unit\": \"percent\", \"last_updated\": \"2026-12-10 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-09\", \"value\": \"3.9856\", \"value_raw\": \"3.9856\", \"unit\": \"percent\", \"last_updated\": \"2026-12-11 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-10\", \"value\": \"3.9857\", \"value_raw\": \"3.9857\", \"unit\": \"percent\", \"last_updated\": \"2026-12-14 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-11\", \"value\": \"3.9863\", \"value_raw\": \"3.9863\", \"unit\": \"percent\", \"last_updated\": \"2026-12-15 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-14\", \"value\": \"3.9862\", \"value_raw\": \"3.9862\", \"unit\": \"percent\", \"last_updated\": \"2026-12-16 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-15\", \"value\": \"3.9852\", \"value_raw\": \"3.9852\", \"unit\": \"percent\", \"last_updated\": \"2026-12-17 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-16\", \"value\": \"3.9867\", \"value_raw\": \"3.9867\", \"unit\": \"percent\", \"last_updated\": \"2026-12-18 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-17\", \"value\": \"3.9875\", \"value_raw\": \"3.9875\", \"unit\": \"percent\", \"last_updated\": \"2026-12-21 09:30:00\"}, {\"series\": \"sonia\", \"date\": \"2026-12-18\", \"value\": \"3.9863\", \"value_raw\": \"3.9863\", \"unit\": \"percent\", \"last_updated\": \"2026-12-22 09:30:00\"}], \"latest_available\": {\"bank_rate\": \"2026-12-23\", \"sonia\": \"2026-12-22\"}, \"notes\": [\"SONIA and/or SONIA Compounded Index data licensed under the Open Government Licence v3.0 and copyright the Governor and Company of the Bank of England. The trade marks \\u201cBank of England\\u201d and \\u201cSONIA\\u201d are registered trade marks of the Bank of England.\"]}",
+          "is_error": false
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01Srm8rvQb19TnK2PYrJhVJg",
+          "content": "{\"ok\": false, \"error_type\": \"invalid_input\", \"message\": \"Tenors not in the Treasury feed: 10y. Available: 1m, 1.5m, 2m, 3m, 4m, 6m, 1y, 2y, 3y, 5y, 7y, 20y, 30y.\"}",
+          "is_error": true
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "signature": "CAQS3QUKEAgkGAI4AUIIdGhpbmtpbmcSDPJDOFsDtnQVEePHmRoMPlqldbPDpOkd2jVoIjC3TDIN4qIQz8QIOF/XXNI2R7jbKWWp29rZiODYVWwb+hnwJxrrLNbr423+zHRc1OYq+gRWycm80K9QSCom/9U+XMsqcCCRv99nM/SCsO5Ek3h2ln6CcK7fMMS8LZu0q5rgU1BP+BquhWOrh/jXOHrCpUKcB4q9FssTZe7x01x1TAE5DP6jA/hPiOXnw8oxY9brERUNP65HrN+RmCtRpI3PKeskf5IoskazRwLdpaNhN+o0U5667HCr3YRX5LaAcEcku5qnSnj6Gg10MCbt4bJgCCn9xFQWICTGyiNzqL61EGb5oc5nKkrvCWdhH5M+Ji3TB2qrT3GbSWZxIL4XzRgb+OU+20hO+Ay4SpkOhyf2bA6EHKCSPNYk6/zVSrj4tGLVEuZKecOnEj/wVVkPEAoJUXviGANljgT7kAWef8hR/uDGPCDcqfUUjFh2Hck/YSMzc8LzMOIAmG3yn7wDQNw8stF7nie79m6caqDZ7a39c9C0ZoXF+nT00ZaVuo9RE0SUysDavyi1yYgs6IVsQWRuIbVLEB7i9lcYsuxT4HJ27kDOz2M0AkFS6Qjs6BlLky/hPRbTSPOO80uMorlpcvyVAFcdr4lcjm/7Dp6T+0cCj9h9DtKsM+RrRl5YCzkkPGrj/uhBIPC7eT0PtNwuM+EBrmdPjl8rMPZ9hd+QJQORxjW+1FSrFOksVoT4k3VSwA8kslWhy+ei2QzYR7aNmRTLyiIz99r1lTQjudBrCIzbm1yx3wJTDs6ptJOfSRNiV5WFiGR8dxhgXNgf44XhOOxjAvjg6AJlweziHQWd3KPg0QOEdwLpMU3F684nstH8cXs7GJYJbwbd9ipXQIKD4hHqy81Unn5qY3KN8iAM/XO/WdhQwS2bYqk+6j/AT2jwOzm/VosU5/cYwUlJl5/TGAE=",
+          "thinking": "",
+          "type": "thinking"
+        },
+        {
+          "id": "toolu_01Bphx78s8UuzhZgwReaJvQv",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "start_date": "2026-12-04",
+            "end_date": "2026-12-18"
+          },
+          "name": "get_treasury_par_curve",
+          "type": "tool_use",
+          "toolset_name": null
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01Bphx78s8UuzhZgwReaJvQv",
+          "content": "{\"ok\": true, \"source\": \"US Treasury daily par yield curve rates\", \"source_urls\": [\"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month=202612\"], \"retrieved_at\": \"2026-12-26T23:43:06+00:00\", \"observations\": [{\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-04\", \"value\": \"4.28\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-04\", \"value\": \"4.30\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-04\", \"value\": \"4.34\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-04\", \"value\": \"4.34\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-04\", \"value\": \"4.44\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-04\", \"value\": \"4.51\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-04\", \"value\": \"4.67\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-04\", \"value\": \"4.79\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-04\", \"value\": \"4.81\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-04\", \"value\": \"4.85\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-04\", \"value\": \"4.91\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-04\", \"value\": \"5.42\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-04\", \"value\": \"5.37\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-07\", \"value\": \"4.28\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-07\", \"value\": \"4.32\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-07\", \"value\": \"4.36\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-07\", \"value\": \"4.37\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-07\", \"value\": \"4.46\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-07\", \"value\": \"4.54\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-07\", \"value\": \"4.68\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-07\", \"value\": \"4.79\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-07\", \"value\": \"4.78\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-07\", \"value\": \"4.84\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-07\", \"value\": \"4.91\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-07\", \"value\": \"5.41\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-07\", \"value\": \"5.37\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-08\", \"value\": \"4.29\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-08\", \"value\": \"4.32\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-08\", \"value\": \"4.36\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-08\", \"value\": \"4.37\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-08\", \"value\": \"4.47\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-08\", \"value\": \"4.54\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-08\", \"value\": \"4.71\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-08\", \"value\": \"4.83\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-08\", \"value\": \"4.81\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-08\", \"value\": \"4.85\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-08\", \"value\": \"4.92\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-08\", \"value\": \"5.42\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-08\", \"value\": \"5.38\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-09\", \"value\": \"4.30\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-09\", \"value\": \"4.33\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-09\", \"value\": \"4.35\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-09\", \"value\": \"4.38\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-09\", \"value\": \"4.48\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-09\", \"value\": \"4.54\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-09\", \"value\": \"4.70\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-09\", \"value\": \"4.78\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-09\", \"value\": \"4.74\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-09\", \"value\": \"4.78\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-09\", \"value\": \"4.84\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-09\", \"value\": \"5.35\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-09\", \"value\": \"5.31\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-10\", \"value\": \"4.29\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-10\", \"value\": \"4.32\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-10\", \"value\": \"4.38\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-10\", \"value\": \"4.36\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-10\", \"value\": \"4.47\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-10\", \"value\": \"4.54\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-10\", \"value\": \"4.70\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-10\", \"value\": \"4.78\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-10\", \"value\": \"4.75\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-10\", \"value\": \"4.78\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-10\", \"value\": \"4.84\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-10\", \"value\": \"5.35\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-10\", \"value\": \"5.30\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-11\", \"value\": \"4.29\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-11\", \"value\": \"4.32\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-11\", \"value\": \"4.38\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-11\", \"value\": \"4.37\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-11\", \"value\": \"4.47\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-11\", \"value\": \"4.55\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-11\", \"value\": \"4.69\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-11\", \"value\": \"4.74\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-11\", \"value\": \"4.72\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-11\", \"value\": \"4.73\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-11\", \"value\": \"4.80\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-11\", \"value\": \"5.30\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-11\", \"value\": \"5.26\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-14\", \"value\": \"4.29\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-14\", \"value\": \"4.34\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-14\", \"value\": \"4.39\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-14\", \"value\": \"4.39\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-14\", \"value\": \"4.50\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-14\", \"value\": \"4.58\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-14\", \"value\": \"4.69\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-14\", \"value\": \"4.72\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-14\", \"value\": \"4.70\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-14\", \"value\": \"4.70\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-14\", \"value\": \"4.76\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-14\", \"value\": \"5.28\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-14\", \"value\": \"5.24\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-15\", \"value\": \"4.30\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-15\", \"value\": \"4.34\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-15\", \"value\": \"4.39\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-15\", \"value\": \"4.39\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-15\", \"value\": \"4.49\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-15\", \"value\": \"4.58\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-15\", \"value\": \"4.67\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-15\", \"value\": \"4.67\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-15\", \"value\": \"4.66\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-15\", \"value\": \"4.66\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-15\", \"value\": \"4.73\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-15\", \"value\": \"5.27\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-15\", \"value\": \"5.24\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-16\", \"value\": \"4.30\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-16\", \"value\": \"4.34\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-16\", \"value\": \"4.40\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-16\", \"value\": \"4.39\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-16\", \"value\": \"4.50\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-16\", \"value\": \"4.58\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-16\", \"value\": \"4.69\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-16\", \"value\": \"4.71\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-16\", \"value\": \"4.70\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-16\", \"value\": \"4.73\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-16\", \"value\": \"4.80\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-16\", \"value\": \"5.33\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-16\", \"value\": \"5.30\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-17\", \"value\": \"4.31\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-17\", \"value\": \"4.34\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-17\", \"value\": \"4.44\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-17\", \"value\": \"4.40\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-17\", \"value\": \"4.52\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-17\", \"value\": \"4.60\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-17\", \"value\": \"4.73\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-17\", \"value\": \"4.81\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-17\", \"value\": \"4.81\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-17\", \"value\": \"4.82\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-17\", \"value\": \"4.89\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-17\", \"value\": \"5.41\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-17\", \"value\": \"5.38\", \"unit\": \"percent\"}, {\"tenor\": \"1m\", \"field\": \"BC_1MONTH\", \"date\": \"2026-12-18\", \"value\": \"4.31\", \"unit\": \"percent\"}, {\"tenor\": \"1.5m\", \"field\": \"BC_1_5MONTH\", \"date\": \"2026-12-18\", \"value\": \"4.35\", \"unit\": \"percent\"}, {\"tenor\": \"2m\", \"field\": \"BC_2MONTH\", \"date\": \"2026-12-18\", \"value\": \"4.44\", \"unit\": \"percent\"}, {\"tenor\": \"3m\", \"field\": \"BC_3MONTH\", \"date\": \"2026-12-18\", \"value\": \"4.42\", \"unit\": \"percent\"}, {\"tenor\": \"4m\", \"field\": \"BC_4MONTH\", \"date\": \"2026-12-18\", \"value\": \"4.52\", \"unit\": \"percent\"}, {\"tenor\": \"6m\", \"field\": \"BC_6MONTH\", \"date\": \"2026-12-18\", \"value\": \"4.61\", \"unit\": \"percent\"}, {\"tenor\": \"1y\", \"field\": \"BC_1YEAR\", \"date\": \"2026-12-18\", \"value\": \"4.74\", \"unit\": \"percent\"}, {\"tenor\": \"2y\", \"field\": \"BC_2YEAR\", \"date\": \"2026-12-18\", \"value\": \"4.81\", \"unit\": \"percent\"}, {\"tenor\": \"3y\", \"field\": \"BC_3YEAR\", \"date\": \"2026-12-18\", \"value\": \"4.82\", \"unit\": \"percent\"}, {\"tenor\": \"5y\", \"field\": \"BC_5YEAR\", \"date\": \"2026-12-18\", \"value\": \"4.82\", \"unit\": \"percent\"}, {\"tenor\": \"7y\", \"field\": \"BC_7YEAR\", \"date\": \"2026-12-18\", \"value\": \"4.88\", \"unit\": \"percent\"}, {\"tenor\": \"20y\", \"field\": \"BC_20YEAR\", \"date\": \"2026-12-18\", \"value\": \"5.41\", \"unit\": \"percent\"}, {\"tenor\": \"30y\", \"field\": \"BC_30YEAR\", \"date\": \"2026-12-18\", \"value\": \"5.37\", \"unit\": \"percent\"}], \"skipped_fields\": [], \"notes\": []}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "signature": "CAQSnwcKEAgkGAI4AUIIdGhpbmtpbmcSDI9rX6RqBlBtngliORoMa6W4hh5F77dNClKMIjB6ibb300uEYUXc6FYdt9bLD96XYWQX2l5Aov/Dikl57qDdsIT0M4wFuh95LHuBEAEqvAaNFYS8yqSz0uvJFHzYIa1UDxhXKP5Adkprts4N+b4XqNHG9U+ATQvJCFqhTu7R8AMCWcTQUFVt4mZOUQclMrZkxmrvR/5JF8STgtbaf5A0GZbEm6zxR8fHyo/kpifVKnpGck9EUcgYD+paKBsKDkKapXAQyTbpWPbAtvvePPEA1bau6p6hBHTNdNER09j1JlctxfWEuyO0F1+tT32W+9bgFa7VrYivMjya+xHVgKXqWBItzy4sPl1zFDMgZ7lolMlZ390eDcgqT8jaG4IpzRSr2DlIthrFgfjmSqjFbWD8mf4B1FBNYgVQ2PRk5ZhhaRvOJZUXdeRZmdud4AsbSgcPZJYsep7bkwWlntob3aJL6Kon8dX/zyk2WmPxLI7plsg11NctyHmsikRHx01VBsrVgLFFhEdcJfj7K/MeIjzDHFei0WvKZYOOkJZjt0MpfC2BfX6VhFdhe1L9TQHS2c7hmrzq31lHxrJ87YSXulvJmbRFA7UYiCgox6HkmvXULIanTbRStIsbAIfuKWomvitmmbSKGulTRDXiB6m6sI925Qk2UD+7G6PS2STfXc2LLxBurULj0aeUs9MuYiNfLWmLDUtV96voeSbl6ktODjuecvpny6Yhr3WNO1SfmpUUvR7DN2LCFYXC0NX4DDKumFI3IfvV/5g479Q3zUtLdo82aNMLXYoxf3+VzP/KEPjKQQtnNc8sXn6WQy8p8AjS7lGajwfMwMKBegkwtsgQZbFoyEMQ7h5Akb4jdquaeWxC0wWHfExxjRzZCbDhN14BiKUwLq1pK5x3Cwkkfc0DtjeWBA5VkAO6rBxTfDOblNHqf0Q0qwtqT10IjAOLHTSIhbSWCY3X9iQwqiymdwpCB/3IYfuFJUX/oDXDIFnXZADCjcIaaHXQ99iL8Kjw50F52qHJfLxUaPE6Ka+cnHxGOwMigSX1l4XDQ9xKcGT46vIXlSJYpc1H7XSDsRS/JIfL3hR8M1fFhcfZXORPzdfGDw76xthWEQlWaFlshU/4b53NnaQkkSYMLwC7kVcLYaGJfnz42lH9zLLjop+03wiMutpY/F5xkelZ0UhUAYDhqutDlGjMltukz8ktfCeFb2wYAQ==",
+          "thinking": "",
+          "type": "thinking"
+        },
+        {
+          "id": "toolu_01HM3pkSrMjh1uWwfAH7zuiL",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "a": "4.0000",
+            "b": "4.0000"
+          },
+          "name": "difference_bp",
+          "type": "tool_use",
+          "toolset_name": null
+        },
+        {
+          "id": "toolu_01PgbU6kdBM6Md8eRvsLwpYR",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "a": "3.9863",
+            "b": "3.9863"
+          },
+          "name": "difference_bp",
+          "type": "tool_use",
+          "toolset_name": null
+        },
+        {
+          "id": "toolu_019iZrHje5eubTpmSGWB82X6",
+          "caller": {
+            "type": "direct"
+          },
+          "input": {
+            "a": "4.81",
+            "b": "4.74"
+          },
+          "name": "difference_bp",
+          "type": "tool_use",
+          "toolset_name": null
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01HM3pkSrMjh1uWwfAH7zuiL",
+          "content": "{\"ok\": true, \"a\": \"4.0000\", \"b\": \"4.0000\", \"difference_bp\": \"0\"}",
+          "is_error": false
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01PgbU6kdBM6Md8eRvsLwpYR",
+          "content": "{\"ok\": true, \"a\": \"3.9863\", \"b\": \"3.9863\", \"difference_bp\": \"0\"}",
+          "is_error": false
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_019iZrHje5eubTpmSGWB82X6",
+          "content": "{\"ok\": true, \"a\": \"4.81\", \"b\": \"4.74\", \"difference_bp\": \"7\"}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "citations": null,
+          "text": "# Weekly rates brief: week ending 2026-12-18\n\n**Table 1**\n\n| Series | Latest | Date | Weekly change (bp) | Baseline date |\n|---|---|---|---|---|\n| Bank Rate | 4.0000 | 2026-12-18 | 0 | 2026-12-11 |\n| SONIA | 3.9863 | 2026-12-18 | 0 | 2026-12-11 |\n| US Treasury 2y | 4.81 | 2026-12-18 | 7 | 2026-12-11 |\n| US Treasury 10y | Unavailable | n/a | Unavailable | n/a |\n\n**Table 2: US 2s10s (bp)**\n\n| Date | Spread |\n|---|---|\n| 2026-12-18 (latest) | Unavailable |\n| 2026-12-11 (baseline) | Unavailable |\n| Weekly change | Unavailable |\n\n**Gaps:** The Treasury tool rejected a request for the 10y tenor. It said 10y is not in the feed. A second request for all tenors also returned no 10y rows. I did not estimate the 10y yield. Without it, the 10y change and the 2s10s spreads and weekly change can't be calculated.\n\n**Commentary:** UK policy and overnight rates were unchanged on the week. SONIA stayed just below Bank Rate. The US 2y yield rose. I can't say whether the curve steepened or flattened, because the 10y yield is missing.\n\n**Sources:**\n- Bank of England IADB (Bank Rate, SONIA): https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?CodeVer=new&xml.x=yes&Datefrom=04/Dec/2026&Dateto=18/Dec/2026&SeriesCodes=IUDBEDR,IUDSOIA. Retrieved_at 2026-12-26T23:43:05+00:00.\n- US Treasury daily par yield curve rates: https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month=202612. Retrieved_at 2026-12-26T23:43:06+00:00.",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}
