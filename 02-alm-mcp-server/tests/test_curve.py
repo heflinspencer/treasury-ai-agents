@@ -5,7 +5,7 @@ import unittest
 
 from alm_engine.instruments import FixedRateBond
 
-from curve import bootstrap
+from curve import bootstrap, forward_rate
 
 # US Treasury par yields for 30 November 2026, in percent, from
 # 01-rates-research-agent/tests/fixtures/treasury_par_202611.xml
@@ -119,6 +119,33 @@ class TestBootstrap(unittest.TestCase):
     def test_refuses_a_tenor_that_is_not_whole_half_years(self):
         with self.assertRaisesRegex(ValueError, "0.75"):
             bootstrap({0.5: 0.05, 0.75: 0.05})
+
+
+class TestForwardRate(unittest.TestCase):
+    def test_by_hand(self):
+        # Factors 0.980392 at 6 months and 0.951698 at 1 year (above):
+        # ln(0.980392 / 0.951698) / 0.5 = 0.059409
+        curve = bootstrap({0.5: 0.04, 1.0: 0.05})
+        self.assertAlmostEqual(forward_rate(curve, 0.5, 1.0), 0.059409, 5)
+
+    def test_flat_curve_has_the_same_forward_everywhere(self):
+        curve = bootstrap({t: 0.05 for t in (0.5, 1, 2, 5, 10)})
+        for start, end in ((0.5, 1), (1, 2), (5, 10)):
+            with self.subTest(start=start, end=end):
+                self.assertAlmostEqual(
+                    forward_rate(curve, start, end),
+                    2 * math.log(1.025), places=10,
+                )
+
+    def test_rolling_over_earns_the_same_as_investing_to_the_end(self):
+        # 5 years, then the 5y5y forward, grows to the 10-year amount
+        curve = bootstrap(NOV_30)
+        rolled = math.exp(
+            curve.get_rate(5) * 5 + forward_rate(curve, 5, 10) * 5
+        )
+        self.assertAlmostEqual(
+            rolled, 1 / curve.get_discount_factor(10), places=12
+        )
 
 
 if __name__ == "__main__":

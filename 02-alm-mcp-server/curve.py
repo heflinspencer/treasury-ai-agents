@@ -36,6 +36,17 @@ def bootstrap(par: dict[float, float]) -> YieldCurve:
     return _curve(tenors, zeros)
 
 
+def forward_rate(curve: YieldCurve, start: float, end: float) -> float:
+    """The rate for start to end years that today's curve implies.
+
+    Continuously compounded. Investing to start and rolling over at
+    this rate earns the same as investing to end.
+    """
+    grown_to_end = curve.get_rate(end) * end
+    grown_to_start = curve.get_rate(start) * start
+    return (grown_to_end - grown_to_start) / (end - start)
+
+
 def _curve(tenors: list, zeros: list) -> YieldCurve:
     """The curve, with the first zero rate carried back to today."""
     return YieldCurve([0.0, *tenors], [zeros[0], *zeros])
