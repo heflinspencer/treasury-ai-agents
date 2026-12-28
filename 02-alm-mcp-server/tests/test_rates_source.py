@@ -20,11 +20,23 @@ EMPTY = "<feed></feed>"
 TODAY = date(2026, 12, 27)
 
 
+def http_error(status):
+    return SourceDataError("fetch_failed", f"HTTP {status}", status=status)
+
+
 def feed(**months):
-    """Patch the fetch to return m202611=... for month 202611, and so on."""
+    """Patch the fetch to return m202611=... for month 202611, and so on.
+
+    An error given for a month is raised instead.
+    """
+    def fetch(month):
+        outcome = months[f"m{month}"]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
     return mock.patch.object(
-        rates_source, "fetch_treasury_xml",
-        side_effect=lambda month: months[f"m{month}"],
+        rates_source, "fetch_treasury_xml", side_effect=fetch
     )
 
 
@@ -90,10 +102,50 @@ class TestParCurveOn(unittest.TestCase):
             date(2026, 1, 1), "2025-12-30", m202601=EMPTY, m202512=december
         )
 
-    def test_before_the_feed_begins_names_no_date(self):
+    def test_no_rows_in_either_month_names_no_date(self):
         self.assert_no_curve(
             date(1980, 6, 2), "no earlier curve", m198006=EMPTY, m198005=EMPTY
         )
+
+    def test_404_for_the_current_month_means_nothing_published_yet(self):
+        # Treasury answers 404, not an empty feed, for a month without data
+        december = NOVEMBER.replace("2026-11-", "2026-12-")
+        for day, reason in ((1, "not published yet"), (2, "Saturday")):
+            with self.subTest(day=day):
+                self.assert_no_curve(
+                    date(2027, 1, day), reason, "2026-12-30",
+                    today=date(2027, 1, day),
+                    m202701=http_error(404), m202612=december,
+                )
+
+    def assert_unavailable(self, day, today, **months):
+        with feed(**months), self.assertRaises(SourceDataError) as caught:
+            par_curve_on(day, today)
+        self.assertEqual(caught.exception.error_type, "fetch_failed")
+        self.assertIn("unavailable", str(caught.exception))
+
+    def test_404_for_an_older_month_is_still_an_error(self):
+        # Otherwise a moved address would be reported as a holiday
+        self.assert_unavailable(
+            date(2026, 11, 30), TODAY,
+            m202611=http_error(404), m202610=OCTOBER,
+        )
+
+    def test_404_for_every_month_is_still_an_error(self):
+        # A moved address, met on the first day of a month
+        today = date(2026, 12, 1)
+        self.assert_unavailable(
+            today, today, m202612=http_error(404), m202611=http_error(404)
+        )
+
+    def test_other_failures_in_the_current_month_are_still_errors(self):
+        no_reply = SourceDataError("fetch_failed", "refused")
+        for failure in (http_error(503), no_reply):
+            with self.subTest(failure=str(failure)):
+                self.assert_unavailable(
+                    date(2026, 12, 1), date(2026, 12, 1),
+                    m202612=failure, m202611=NOVEMBER,
+                )
 
     def test_today_before_publication_says_not_published_yet(self):
         today = date(2026, 12, 1)
