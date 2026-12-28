@@ -81,6 +81,7 @@ class TestSourceDataError(unittest.TestCase):
         )
         self.assertEqual(e.error_type, "parse_failed")
         self.assertEqual(str(e), "Blank value.")
+        self.assertIsNone(e.status)
 
     def test_is_an_exception(self):
         with self.assertRaises(SourceDataError):
@@ -313,6 +314,7 @@ class TestFetchTreasuryXml(unittest.TestCase):
             fetch_treasury_xml("202701")
         self.assertEqual(ctx.exception.error_type, "fetch_failed")
         self.assertIn("404", str(ctx.exception))
+        self.assertEqual(ctx.exception.status, 404)
 
     @mock.patch("treasury_tool.httpx2.get")
     def test_request_error_is_fetch_failed(self, get):
@@ -320,6 +322,7 @@ class TestFetchTreasuryXml(unittest.TestCase):
         with self.assertRaises(SourceDataError) as ctx:
             fetch_treasury_xml("202611")
         self.assertEqual(ctx.exception.error_type, "fetch_failed")
+        self.assertIsNone(ctx.exception.status)
 
     @mock.patch("treasury_tool.httpx2.get")
     def test_html_body_is_parse_failed(self, get):

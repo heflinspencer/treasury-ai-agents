@@ -18,9 +18,14 @@ TREASURY_TZ = ZoneInfo("America/New_York")
 
 
 class SourceDataError(Exception):
-    def __init__(self, error_type: str, message: str):
+    """error_type says what went wrong; status is the HTTP status, if any."""
+
+    def __init__(
+        self, error_type: str, message: str, status: int | None = None
+    ):
         super().__init__(message)
         self.error_type = error_type
+        self.status = status
 
 
 def months_in_range(
@@ -222,6 +227,7 @@ def fetch_treasury_xml(month: str) -> str:
             "fetch_failed",
             f"Treasury returned HTTP {response.status_code} "
             f"for month {month}.",
+            status=response.status_code,
         )
     if "<feed" not in response.text[:500]:
         raise SourceDataError(
