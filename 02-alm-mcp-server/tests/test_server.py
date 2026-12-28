@@ -62,6 +62,21 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIn("not market data", body(result)["curve"])
 
+    async def test_says_loans_do_not_prepay(self):
+        async with Client(alm_server.mcp) as client:
+            result = await client.call_tool(
+                "run_eve_scenarios", {"balance_sheet": "demo_usd"}
+            )
+        self.assertIn("Loans do not prepay.", body(result)["assumptions"])
+
+    async def test_description_names_every_shock_it_runs(self):
+        # So Claude knows what is available before it calls the tool
+        async with Client(alm_server.mcp) as client:
+            description = (await client.list_tools()).tools[0].description
+        for shift_bp in alm_server.SHOCKS_USD.values():
+            with self.subTest(shift_bp=shift_bp):
+                self.assertIn(f"{shift_bp:+d}bp", description)
+
     async def test_unknown_balance_sheet_is_an_error(self):
         async with Client(alm_server.mcp) as client:
             result = await client.call_tool(

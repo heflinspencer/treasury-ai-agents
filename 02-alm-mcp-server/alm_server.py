@@ -35,6 +35,8 @@ def run_eve_scenarios(balance_sheet: Literal["demo_usd"]) -> dict:
     is a loss. worst_scenario is already worked out. Read
     'assumptions' and mention any that matter to the answer.
 
+    It runs parallel shifts of +200bp and -200bp only. For any other
+    shock, say it is not available: do not scale these results.
     It covers value only: no net interest income (NII) or liquidity.
     """
     products, curve = demo_usd()
@@ -61,6 +63,7 @@ def run_eve_scenarios(balance_sheet: Literal["demo_usd"]) -> dict:
         "assumptions": [
             "The balance sheet is synthetic.",
             "Only parallel shifts are run so far.",
+            "Loans do not prepay.",
             "Deposits run off at 20% a year for 5 years and their rate "
             "does not change when market rates move.",
             "Customer margins are in both the cash flows and the "
